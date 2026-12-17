@@ -12,6 +12,16 @@
 - 沿用 `/arxiv get` 的发送、展示和 AI 设置，可能下载 PDF 或调用模型。学科、关键词、获取篇数和定时推送会话列表不限制链接获取。
 - 发送 `/arxiv status` 查看开关状态。关闭开关并保存后仍可手动使用 `/arxiv get 1706.03762`。仅发送编号不会触发自动获取。
 
+## QQ 官方机器人帮助菜单
+
+1. 按 AstrBot 的 [WebSocket 接入指南](https://docs.astrbot.app/platform/qqofficial/websockets.html) 或 [Webhook 接入指南](https://docs.astrbot.app/platform/qqofficial/webhook.html) 连接机器人。
+2. 在「消息展示与平台适配 → 平台 · QQ 官方机器人」将「文本格式」设为 Markdown 并保存。若设置了「机器人实例覆盖」，确认该实例继承上级或选择 Markdown。
+3. 在 QQ 私聊或群聊发送 `/arxiv help`。需要 @ 的群聊请先 @ 机器人。点击「搜索论文」或「按 ID 获取」，在聊天输入框补充关键词、论文 ID 或链接后发送。
+
+「最新论文」「学科分类」「插件状态」在私聊键盘上可直接发送指令，群聊中需要确认发送。加入或退出定时推送仍需手动发送指令。所有指令均经过 AstrBot 的正常权限检查。
+
+QQ 对[自定义键盘](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html)有单独的开通要求。如果 QQ 拒绝键盘，插件会尝试发送 [Markdown 预填指令](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html)，点击后编辑并发送。两种方式都被拒绝时显示文字帮助。选择纯文本的 QQ 实例、QQ 频道和 OneBot v11 使用原有文字帮助。
+
 ## 在控制台中查看和发送论文
 
 - 在「论文库」按标题、作者、分类或 ID 筛选已加载的论文。选中论文可查看摘要和已保存的文件。「清理过期」只清理超过保留时间的记录。批量删除需要在页面内确认。
