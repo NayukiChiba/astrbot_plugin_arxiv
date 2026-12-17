@@ -9,7 +9,7 @@ import pytest
 from astrbot.api import AstrBotConfig
 from astrbot.api.message_components import Image
 
-from .. import llm_service, pdf_handler
+from .. import image_render, llm_service, pdf_handler
 from ..arxiv_client import ArxivPaper
 from ..main import ArxivPlugin
 from ..send_options import SendOptions
@@ -155,27 +155,53 @@ def test_migration_isolates_two_onebot_instances_after_reload(tmp_path):
         assert plugin._settings_for_session("two:GroupMessage:42")["bot_name"] == "Lab"
 
 
-def test_only_unmodified_builtin_card_is_upgraded(tmp_path, monkeypatch):
-    from hashlib import sha256
-
-    from .. import image_render
-
-    legacy = b"<main>original</main>"
-    monkeypatch.setattr(
-        image_render, "_LEGACY_DEFAULT_SHA256", sha256(legacy).hexdigest()
-    )
-    default = tmp_path / "default.html"
-    custom = tmp_path / "custom.html"
-    default.write_bytes(legacy)
-    custom.write_bytes(legacy)
-    image_render.install_builtin_templates(tmp_path)
+def test_default_and_fallback_use_arxiv_without_enabling_card_delivery(tmp_path):
+    schema = json.loads((Path(__file__).parents[1] / "_conf_schema.json").read_text())
+    cfg = AstrBotConfig(config_path=str(tmp_path / "new.json"), schema=schema)
+    defaults = cfg["platform_config"]["default"]
+    assert defaults["image_template"] == "arxiv"
+    assert not defaults["send_as_image"]
+    assert ArxivPlugin._send_options({}).image_template == "arxiv"
     assert (
-        default.read_bytes()
-        == (image_render.BUILTIN_TEMPLATE_DIR / "default.html").read_bytes()
+        image_render.load_template(tmp_path, "missing")
+        == (image_render.BUILTIN_TEMPLATE_DIR / "arxiv.html").read_text()
     )
-    assert custom.read_bytes() == legacy
 
-    customized = legacy + b"<!-- custom style -->"
-    default.write_bytes(customized)
-    image_render.install_builtin_templates(tmp_path)
-    assert default.read_bytes() == customized
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_only_unmodified_builtin_card_is_upgraded(tmp_path, custom):
+    directory = tmp_path / "templates"
+    directory.mkdir()
+    legacy = directory / "default.html"
+    sunrise = (image_render.BUILTIN_TEMPLATE_DIR / "sunrise.html").read_bytes()
+    legacy.write_bytes(sunrise + (b"<!-- custom -->" if custom else b""))
+    other = directory / "other.html"
+    other.write_bytes(sunrise)
+    config = {
+        "default": {"image_template": "default", "send_as_image": True},
+        "instances": [
+            {"bot_id": "one", "image_template": "default"},
+            {"bot_id": "two", "image_template": "minimal"},
+        ],
+    }
+    for _ in range(2):
+        plugin = ArxivPlugin(None, {"platform_config": config})
+        plugin._data_dir = tmp_path
+        image_render.install_builtin_templates(directory)
+        plugin._migrate_config()
+        expected = "default" if custom else "arxiv"
+        assert config["default"]["image_template"] == expected
+        assert config["default"]["send_as_image"]
+        assert (
+            plugin._platform_settings("aiocqhttp", "one")["image_template"] == expected
+        )
+        assert (
+            plugin._platform_settings("aiocqhttp", "two")["image_template"] == "minimal"
+        )
+        assert (directory / "sunrise.html").read_bytes() == sunrise
+        assert other.read_bytes() == sunrise
+        assert legacy.exists() == custom
+        if custom:
+            assert legacy.read_bytes() == sunrise + b"<!-- custom -->"
+        else:
+            assert "default" not in plugin.list_card_templates()
