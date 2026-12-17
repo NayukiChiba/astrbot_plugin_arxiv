@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ArXiv 控制台</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="books" viewBox="0 0 24 24"><path d="M4 4v16M8 4v16M12 7v13M16 4l5 15"/></symbol>
+      <symbol id="find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+      <symbol id="plane" viewBox="0 0 24 24"><path d="M21 3 3 10l8 3 3 8 7-18Zm0 0L11 13"/></symbol>
+      <symbol id="sync" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/></symbol>
+      <symbol id="clean" viewBox="0 0 24 24"><path d="m13 10 7-7M9 9l6 6-3 6H3v-8l6-4Zm-2 8-1 4m10-1h5"/></symbol>
+      <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14a9 9 0 0 1-10.6-11A9.2 9.2 0 1 0 20.5 14Z"/></symbol>
+      <symbol id="sun" viewBox="0 0 24 24"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/><circle cx="12" cy="12" r="4.5"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+      <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+      <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    </svg>
+    <header class="topbar">
+      <div class="bar-inner">
+        <h1>
+          <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="var(--accent)"/>
+            <path d="m7 12 10-5 12 6-10 5zM7 18l12 6 10-5M7 24l12 6 10-5" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>
+          <span>arXiv</span> 控制台
+        </h1>
+        <nav class="tabs" aria-label="主导航">
+          <button class="tab active" data-tab="library" aria-current="page"><svg><use href="#books"/></svg>论文库</button>
+          <button class="tab" data-tab="fetcher"><svg><use href="#find"/></svg>获取与发送</button>
+          <button class="tab" data-tab="settings"><svg><use href="#tune"/></svg>设置</button>
+        </nav>
+        <div class="bar-actions">
+          <button id="btn-theme" class="icon-btn" aria-label="切换明暗主题" title="切换明暗主题">
+            <svg><use href="#moon"/></svg><svg><use href="#sun"/></svg>
+          </button>
+          <button id="btn-trigger" class="btn primary" title="立即执行一次定时推送"><svg><use href="#plane"/></svg>触发推送</button>
+        </div>
+      </div>
+    </header>
+    <main>
+    <section id="tab-library" class="tab-page">
+      <div class="panel">
+        <div class="page-heading">
+          <div>
+            <h2>论文库 <span id="paper-count" class="count"></span></h2>
+            <p id="storage-info" class="muted" aria-live="polite">正在读取论文库…</p>
+          </div>
+          <div class="actions">
+            <button id="btn-delete-selected" class="btn warn hidden">删除选中</button>
+            <button id="btn-cleanup" class="btn" title="仅清理超过保留天数的论文"><svg><use href="#clean"/></svg>清理过期</button>
+            <button id="btn-reload-library" class="btn"><svg><use href="#sync"/></svg>刷新</button>
+          </div>
+        </div>
+        <div id="library-empty" class="empty-state hidden">
+          <img src="./papers.svg" alt="" class="illustration" />
+          <h3 id="empty-heading">论文库中还没有论文</h3>
+          <p id="empty-copy">手动发送或定时推送的论文会保存在这里。</p>
+          <button id="btn-start" class="btn primary"><span>获取论文</span><svg><use href="#arrow"/></svg></button>
+        </div>
+        <div id="delete-confirm" class="notice hidden" role="alert">
+          <span id="delete-message"></span>
+          <button class="btn" id="btn-cancel-delete">取消</button>
+          <button class="btn warn" id="btn-confirm-delete">确认删除</button>
+        </div>
+        <div id="library-split" class="split hidden">
+          <!-- 左栏：论文列表 -->
+          <div class="library-column">
+            <label class="filter"><svg><use href="#find"/></svg>
+              <input id="filter-library" type="search" aria-label="筛选已加载论文" placeholder="筛选标题、作者、分类或 ID" />
+            </label>
+            <div id="library-list" class="fetch-list"></div>
+            <button class="btn more hidden" id="btn-more">加载更多</button>
+          </div>
+
+          <!-- 右栏：论文详情 + 重发面板 -->
+          <div id="no-match" class="empty hidden">没有匹配的论文，请换个关键词。</div>
+          <div id="library-detail" class="preview hidden">
+            <div id="detail-title" class="preview-title"></div>
+            <div id="detail-meta" class="detail-meta"></div>
+            <div class="tabs small">
+              <button class="dtab active" data-dtab="abstract">摘要</button>
+              <button class="dtab" data-dtab="summary">AI 总结</button>
+              <button class="dtab" data-dtab="screenshot">首页截图</button>
+              <button class="dtab" data-dtab="card">卡片图片</button>
+              <button class="dtab" data-dtab="preview">发送预览</button>
+            </div>
+            <pre id="detail-abstract" class="preview-text"></pre>
+            <div id="detail-image-wrap" class="hidden center">
+              <img id="detail-image" alt="论文图片" />
+            </div>
+
+            <!-- 发送预览：按当前发送配置重新渲染 -->
+            <div id="detail-preview-panel" class="hidden">
+              <div class="tabs small">
+                <button class="pvtab active" data-pvtab="plain">纯文本</button>
+                <button class="pvtab" data-pvtab="markdown">Markdown</button>
+                <button class="pvtab" data-pvtab="image">卡片图片</button>
+              </div>
+              <pre id="detail-preview-text" class="preview-text"></pre>
+              <div id="detail-preview-image-wrap" class="hidden center">
+                <img id="detail-preview-image" alt="卡片预览" />
+              </div>
+              <div class="panel-row preview-actions">
+                <label class="check">
+                  <input id="detail-preview-as-image" type="checkbox" />
+                  渲染卡片图片
+                </label>
+                <span class="spacer"></span>
+                <button id="btn-detail-preview" class="btn">渲染预览</button>
+              </div>
+              <div class="muted">预览按当前发送配置生成，修改配置后请重新渲染；渲染的卡片会保存为该论文的最新卡片。</div>
+            </div>
+
+            <div class="detail-actions">
+              <button id="btn-detail-pdf" class="btn hidden"><svg><use href="#download"/></svg>下载 PDF</button>
+              <a id="detail-arxiv-link" class="btn" href="#" target="_blank" rel="noopener">arXiv 原文 ↗</a>
+            </div>
+
+            <div class="send-form">
+              <label>
+                重发到会话
+                <input id="detail-session" class="input" list="session-list" placeholder="aiocqhttp:GroupMessage:123456" />
+              </label>
+              <div id="detail-platform" class="muted"></div>
+              <details class="overrides"><summary>本次发送选项</summary>
+                <div class="send-grid">
+                  <label>
+                    文本格式
+                    <select id="detail-format" class="input">
+                      <option value="auto">跟随机器人</option>
+                      <option value="plain">纯文本</option>
+                      <option value="markdown">Markdown</option>
+                    </select>
+                  </label>
+                  <label>
+                    卡片模板
+                    <input id="detail-template" class="input" list="template-list" placeholder="留空跟随机器人设置" />
+                  </label>
+                </div>
+                <div class="send-grid">
+                  <label>消息形式
+                    <select class="input" id="detail-as-image">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">整篇卡片</option>
+                      <option value="false">文本</option>
+                    </select>
+                  </label>
+                  <label>包含摘要
+                    <select class="input" id="detail-send-abstract">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                  <label>附带 PDF
+                    <select class="input" id="detail-attach-pdf">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                  <label>截图首页
+                    <select class="input" id="detail-screenshot">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+              <div class="panel-row">
+                <span class="spacer"></span>
+                <button id="btn-resend" class="btn primary">重发此论文</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 获取与发送（左右分栏） ────────────────── -->
+    <section id="tab-fetcher" class="tab-page hidden">
+      <div class="panel">
+        <div class="page-heading">
+          <div><h2>获取与发送</h2><p id="selection-info" class="muted"></p></div>
+        </div>
+        <form id="fetch-form" class="search-bar">
+          <select id="fetch-mode" class="input" aria-label="获取方式">
+            <option value="latest">最新论文</option>
+            <option value="search">关键词搜索</option>
+            <option value="id">按 ID / 链接</option>
+          </select>
+          <input
+            id="fetch-query"
+            class="input grow"
+            aria-label="关键词或论文编号" placeholder="按已配置的分类和关键词获取" disabled
+          />
+          <input id="fetch-count" aria-label="获取篇数" class="input num" type="number" min="1" max="20" placeholder="默认" title="获取篇数（留空使用配置）" />
+          <button id="btn-fetch" type="submit" class="btn primary">获取论文</button>
+        </form>
+        <div class="split unselected" id="fetch-split">
+          <!-- 左栏：论文列表 -->
+          <div id="fetch-list" class="fetch-list">
+            <div class="empty-state">
+              <img src="./papers.svg" alt="" class="illustration" />
+              <h3>查找感兴趣的论文</h3>
+              <p>获取订阅分类的最新论文，或切换到关键词和编号搜索。</p>
+            </div>
+          </div>
+
+          <!-- 右栏：预览 + 发送面板 -->
+          <div id="preview-pane" class="preview hidden">
+            <div id="preview-title" class="preview-title"></div>
+            <div id="preview-meta" class="detail-meta"></div>
+            <div class="tabs small">
+              <button class="ptab active" data-ptab="plain">纯文本</button>
+              <button class="ptab" data-ptab="markdown">Markdown</button>
+              <button class="ptab" data-ptab="image">卡片图片</button>
+            </div>
+            <pre id="preview-text" class="preview-text"></pre>
+            <div id="preview-image-wrap" class="hidden center">
+              <img id="preview-image" alt="卡片预览" />
+            </div>
+
+            <div class="send-form">
+              <label>
+                目标会话
+                <input id="send-session" class="input" list="session-list" placeholder="aiocqhttp:GroupMessage:123456" />
+                <datalist id="session-list"></datalist>
+              </label>
+              <div id="session-platform" class="muted"></div>
+              <details class="overrides"><summary>本次发送选项</summary>
+                <div class="send-grid">
+                  <label>
+                    文本格式
+                    <select id="send-format" class="input">
+                      <option value="auto">跟随机器人</option>
+                      <option value="plain">纯文本</option>
+                      <option value="markdown">Markdown</option>
+                    </select>
+                  </label>
+                  <label id="wrap-send-template">
+                    卡片模板
+                    <input id="send-template" class="input" list="template-list" placeholder="留空跟随机器人设置" />
+                    <datalist id="template-list"></datalist>
+                  </label>
+                </div>
+
+                <div class="send-grid">
+                  <label>消息形式
+                    <select class="input" id="send-as-image">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">整篇卡片</option>
+                      <option value="false">文本</option>
+                    </select>
+                  </label>
+                  <label>包含摘要
+                    <select class="input" id="send-abstract">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                  <label>附带 PDF
+                    <select class="input" id="send-attach-pdf">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                  <label>截图首页
+                    <select class="input" id="send-screenshot">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                </div>
+
+              </details>
+              <div class="panel-row">
+                <button id="btn-preview" class="btn">预览样式</button>
+                <button id="btn-send" class="btn primary">发送到会话</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 设置 ──────────────────────────────── -->
+    <section id="tab-settings" class="tab-page hidden">
+      <div class="panel">
+        <div class="page-heading">
+          <div><h2>设置</h2><p class="muted">全局设置对所有机器人生效。可在「消息展示与机器人适配」中单独覆盖。</p></div>
+          <div class="actions">
+            <button id="btn-reload-config" class="btn"><svg><use href="#sync"/></svg>重新读取</button>
+            <button id="btn-save-config" class="btn primary" disabled>保存配置</button>
+          </div>
+        </div>
+        <div class="settings-layout">
+          <nav id="settings-nav" aria-label="设置分组"></nav>
+          <form id="settings-form" class="settings-grid"></form>
+        </div>
+        <label id="clear-warning" class="panel-row hidden">
+          <input type="checkbox" id="confirm-clear" />
+          确认关闭存储并清空论文库和已保存的文件。此操作无法撤销。
+        </label>
+
+        <button class="btn primary" id="save-settings-bottom" disabled>保存配置</button>
+        <p id="config-status" class="muted" role="status"></p>
+      </div>
+    </section>
+
+    </main>
+    <footer><span id="schedule-info"><svg><use href="#clock"/></svg><span id="schedule-text"></span></span><span class="foot-name">arXiv · AstrBot</span></footer>
+    <div id="toast" role="status" class="toast hidden"></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
