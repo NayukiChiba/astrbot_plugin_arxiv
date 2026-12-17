@@ -237,6 +237,14 @@ class ArxivPlugin(Star):
         if self._migrate_bot_settings(platform):
             moved = True
 
+        # A remaining default.html belongs to the user, so keep its references.
+        legacy = self._data_dir / "templates" / "default.html"
+        if not legacy.exists() and not legacy.is_symlink():
+            for layer in (defaults, *platform["instances"]):
+                if layer.get("image_template") == "default":
+                    layer["image_template"] = image_render.DEFAULT_TEMPLATE_NAME
+                    moved = True
+
         if moved and hasattr(self.config, "save_config"):
             self.config.save_config()
             logger.info("Migrated arXiv plugin configuration.")
@@ -315,8 +323,6 @@ class ArxivPlugin(Star):
 
     async def initialize(self) -> None:
         """插件初始化：迁移配置、加载历史、设置定时任务、测速选择最优镜像。"""
-        self._migrate_config()
-
         # 初始化数据目录
         self._data_dir = StarTools.get_data_dir("astrbot_plugin_arxiv")
         self._temp_dir = self._data_dir / "temp"
@@ -324,6 +330,7 @@ class ArxivPlugin(Star):
 
         # 安装内置卡片模板到用户模板目录（不覆盖用户已有模板）
         image_render.install_builtin_templates(self._data_dir / "templates")
+        self._migrate_config()
 
         # 初始化已发送历史
         retention = self._push_cfg.get("history_retention_days", 30)
@@ -624,7 +631,8 @@ class ArxivPlugin(Star):
         return SendOptions(
             text_format=_normalize_text_format(settings.get("text_format", "plain")),
             send_as_image=settings.get("send_as_image", False),
-            image_template=settings.get("image_template", "default"),
+            image_template=settings.get("image_template")
+            or image_render.DEFAULT_TEMPLATE_NAME,
             abstract_as_image=settings.get("abstract_as_image", False),
         )
 
@@ -950,8 +958,10 @@ class ArxivPlugin(Star):
             screenshot_b64=screenshot_b64,
             extra_message=extra_message,
         )
-        template_name = image_template or self._platform_cfg.get("default", {}).get(
-            "image_template", "default"
+        template_name = (
+            image_template
+            or self._platform_cfg.get("default", {}).get("image_template")
+            or image_render.DEFAULT_TEMPLATE_NAME
         )
         try:
             template_str = image_render.load_template(
