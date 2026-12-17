@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 from astrbot.api import logger
 
 from . import arxiv_client, formatter, image_render, pdf_handler
-from .send_options import SendOptions
 
 try:
     from astrbot.api.web import error_response, file_response, json_response, request
@@ -75,11 +74,6 @@ if TYPE_CHECKING:
 PLUGIN_NAME = "astrbot_plugin_arxiv"
 
 
-def _opt_bool(value: Any) -> bool | None:
-    """规范化请求体中的可选布尔值：None 保持 None，其余转 bool。"""
-    return None if value is None else bool(value)
-
-
 def paper_to_dict(paper: arxiv_client.ArxivPaper) -> dict[str, Any]:
     """将 ArxivPaper 序列化为可 JSON 传输的字典。"""
     return {
@@ -124,28 +118,28 @@ class ArxivWebAPI:
     async def api_overview(self):
         """返回插件配置摘要、平台列表、模板列表与存储状态。"""
         plugin = self.plugin
-        send_cfg = plugin._send_cfg
         push_cfg = plugin._push_cfg
-        defaults = plugin._platform_cfg.get("default", {})
+        defaults = plugin._options_for_session("")
 
         platforms = []
         try:
             for inst in plugin.context.platform_manager.platform_insts:
                 meta = inst.meta()
                 # 后端直接算好该实例的生效设置，前端无需重复合并规则
-                eff = plugin._platform_settings(meta.name, meta.id)
+                eff = plugin._send_options(
+                    plugin._platform_settings(meta.name, meta.id)
+                )
                 platforms.append(
                     {
                         "id": meta.id,
                         "name": meta.name,
                         "effective": {
-                            "send_as_image": eff.get("send_as_image", False),
-                            "image_template": eff.get("image_template")
-                            or image_render.DEFAULT_TEMPLATE_NAME,
-                            "abstract_as_image": eff.get("abstract_as_image", False),
-                            "text_format": eff.get("text_format", "plain"),
-                            "use_forward": eff.get("use_forward", False),
-                            "bot_name": eff.get("bot_name", "ArXiv Bot"),
+                            "send_as_image": eff.send_as_image,
+                            "image_template": eff.image_template,
+                            "abstract_as_image": eff.abstract_as_image,
+                            "text_format": eff.text_format,
+                            "use_forward": eff.use_forward,
+                            "bot_name": eff.bot_name,
                         },
                     }
                 )
@@ -172,12 +166,11 @@ class ArxivWebAPI:
                     "push_timezone": push_cfg.get("push_timezone", "Asia/Shanghai"),
                     "target_sessions": push_cfg.get("target_sessions", []),
                     "platform_config": plugin.config.get("platform_config", {}),
-                    "send_as_image": defaults.get("send_as_image", False),
-                    "image_template": defaults.get("image_template")
-                    or image_render.DEFAULT_TEMPLATE_NAME,
-                    "send_abstract": send_cfg.get("send_abstract", True),
-                    "attach_pdf": send_cfg.get("attach_pdf", True),
-                    "screenshot_pdf": send_cfg.get("screenshot_pdf", True),
+                    "send_as_image": defaults.send_as_image,
+                    "image_template": defaults.image_template,
+                    "send_abstract": defaults.send_abstract,
+                    "attach_pdf": defaults.attach_pdf,
+                    "screenshot_pdf": defaults.screenshot_pdf,
                     "abstract_mode": plugin._llm_cfg.get("abstract_mode", "original"),
                     "llm_summarize": plugin._send_cfg.get("llm_summarize", False),
                 },
@@ -373,26 +366,6 @@ class ArxivWebAPI:
             return json_response({"data_url": _file_to_data_url(path, mime)})
         return await _download(path, mime)
 
-    def _request_options(self, body: dict, session: str) -> SendOptions:
-        """Apply one-time overrides consistently to previews and deliveries."""
-        plugin = self.plugin
-        settings = plugin._settings_for_session(
-            session, body.get("text_format", "auto")
-        )
-        if body.get("send_as_image") is not None:
-            settings["send_as_image"] = bool(body["send_as_image"])
-        if template := str(body.get("image_template") or "").strip():
-            settings["image_template"] = template
-        options = plugin._send_options(settings)
-        options.attach_pdf = _opt_bool(body.get("attach_pdf"))
-        options.screenshot_pdf = _opt_bool(body.get("screenshot_pdf"))
-        if options.screenshot_pdf is None:
-            options.screenshot_pdf = plugin._send_cfg.get("screenshot_pdf", True)
-        options.send_abstract = _opt_bool(body.get("send_abstract"))
-        if options.send_abstract is None:
-            options.send_abstract = plugin._send_cfg.get("send_abstract", True)
-        return options
-
     async def api_paper_preview(self):
         """用论文库存储的数据按当前配置渲染发送预览（纯文本 / Markdown / 卡片图片）。
 
@@ -411,7 +384,7 @@ class ArxivWebAPI:
         plugin = self.plugin
         paper = paper_from_dict(record)
         # 摘要：当前配置为中文翻译且有已存译文时用译文，否则用原文
-        options = self._request_options(body, str(body.get("session") or ""))
+        options = self.plugin._options_for_session(str(body.get("session") or ""), body)
         show_abstract = bool(options.send_abstract)
         abstract_text = ""
         if show_abstract:
@@ -451,7 +424,7 @@ class ArxivWebAPI:
             shot = store.screenshot_path(arxiv_id)
             if shot and options.screenshot_pdf:
                 screenshot_b64 = base64.b64encode(shot.read_bytes()).decode("ascii")
-            template_name = options.image_template or image_render.DEFAULT_TEMPLATE_NAME
+            template_name = options.image_template
             try:
                 data = image_render.build_paper_template_data(
                     paper,
@@ -572,7 +545,7 @@ class ArxivWebAPI:
             return error_response("缺少 paper 字段")
 
         paper = paper_from_dict(paper_data)
-        options = self._request_options(body, str(body.get("session") or ""))
+        options = self.plugin._options_for_session(str(body.get("session") or ""), body)
         show_abstract = bool(options.send_abstract)
         abstract_text = paper.abstract if show_abstract else ""
 
@@ -595,7 +568,7 @@ class ArxivWebAPI:
 
         # 按图发送预览：渲染卡片并返回 base64 图片
         if options.send_as_image:
-            template_name = options.image_template or image_render.DEFAULT_TEMPLATE_NAME
+            template_name = options.image_template
             try:
                 data = image_render.build_paper_template_data(
                     paper,
@@ -673,12 +646,14 @@ class ArxivWebAPI:
             )
 
         plugin = self.plugin
-        options = self._request_options(body, session)
+        options = plugin._options_for_session(session, body)
         results = await plugin._process_papers([paper], options)
         if not results:
             return error_response("论文处理失败，未生成任何消息", status_code=500)
 
-        count = await plugin._deliver_results(session, results, mark_sent=mark_sent)
+        count = await plugin._deliver_results(
+            session, results, options, mark_sent=mark_sent
+        )
         return json_response({"ok": True, "chains": count})
 
     async def api_trigger_push(self):

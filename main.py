@@ -25,8 +25,8 @@ from . import (
     pdf_handler,
     push,
     qq_help,
-    settings as bot_settings,
 )
+from . import settings as bot_settings
 from .arxiv_client import extractArxivId
 from .history import SentHistory
 from .paper_processor import PaperProcessor
@@ -36,18 +36,6 @@ from .send_options import (
     ProcessedPaper,
     SendOptions,
 )
-
-
-def _normalize_text_format(fmt: str) -> str:
-    """规范化文本格式配置值。
-
-    Args:
-        fmt: 配置项 text_format 的值。
-
-    Returns:
-        "plain" 或 "markdown"，非法值回退为 "plain"。
-    """
-    return fmt if fmt in ("plain", "markdown") else "plain"
 
 
 class ArxivPlugin(Star):
@@ -96,18 +84,19 @@ class ArxivPlugin(Star):
         return self.config.get("network_config", {})
 
     @property
-    def _platform_cfg(self) -> dict:
-        """Return presentation defaults and overrides."""
-        return self.config.get("platform_config", {})
-
-    @property
     def _paper_store_enabled(self) -> bool:
         """是否持久化存储已发送论文与 PDF（供 WebUI 浏览）。"""
         return self._storage_cfg.get("store_papers", True)
 
-    def _platform_settings(self, platform_name: str, platform_id: str = "") -> dict:
+    def _platform_settings(
+        self,
+        platform_name: str,
+        platform_id: str = "",
+        *,
+        overrides: dict | None = None,
+    ) -> dict:
         return bot_settings.resolve_bot_settings(
-            self._platform_cfg, platform_name, platform_id
+            self.config, platform_name, platform_id, overrides=overrides
         )
 
     def _settings_for_event(self, event: AstrMessageEvent) -> dict:
@@ -117,15 +106,22 @@ class ArxivPlugin(Star):
             event.get_platform_id(),
         )
 
-    def _settings_for_session(self, session: str, text_format: str = "auto") -> dict:
-        """Resolve the instance and apply any permitted one-time text format."""
+    def _settings_for_session(
+        self, session: str, *, overrides: dict | None = None
+    ) -> dict:
         name = (
             bot_settings.resolve_platform_name(self.context, session) if session else ""
         )
-        settings = self._platform_settings(name, session.split(":", 1)[0])
-        if name != "aiocqhttp" and text_format in ("plain", "markdown"):
-            settings["text_format"] = text_format
-        return settings
+        return self._platform_settings(
+            name, session.split(":", 1)[0], overrides=overrides
+        )
+
+    def _options_for_session(
+        self, session: str, overrides: dict | None = None
+    ) -> SendOptions:
+        return self._send_options(
+            self._settings_for_session(session, overrides=overrides)
+        )
 
     def text_format_for_session(self, session: str, override: str = "auto") -> str:
         """Resolve the text format for a destination.
@@ -137,8 +133,7 @@ class ArxivPlugin(Star):
         Returns:
             The effective format, always plain for aiocqhttp.
         """
-        settings = self._settings_for_session(session, override)
-        return _normalize_text_format(settings.get("text_format", "plain"))
+        return self._options_for_session(session, {"text_format": override}).text_format
 
     # ── 配置迁移 ─────────────────────────────────────────────
 
@@ -210,24 +205,28 @@ class ArxivPlugin(Star):
         sessions = self._push_cfg.get("target_sessions", [])
         if not sessions or not self._history:
             return
-        async for session, results in push.session_results(
+        async for session, options, results in push.session_results(
             sessions,
             self._history,
             self._arxiv_cfg,
             self._processor(),
-            lambda session: self._send_options(self._settings_for_session(session)),
+            base_options=self._options_for_session(""),
+            options_for_session=self._options_for_session,
         ):
             if results:
-                await self._deliver_results(session, results)
+                await self._deliver_results(session, results, options)
 
     async def _deliver_results(
-        self, session: str, results: list[ProcessedPaper], *, mark_sent: bool = True
+        self,
+        session: str,
+        results: list[ProcessedPaper],
+        options: SendOptions,
+        *,
+        mark_sent: bool = True,
     ) -> int:
         """Deliver and archive a batch. Manual resends leave deduplication unchanged."""
         chains = [chain for result in results for chain in result.chains]
-        await push.send_chains(
-            self.context, session, chains, self._settings_for_session(session)
-        )
+        await push.send_chains(self.context, session, chains, options)
         if mark_sent and self._history:
             self._history.mark_sent_batch(session, [r.paper.arxiv_id for r in results])
         if self._paper_store and self._paper_store_enabled:
@@ -248,14 +247,7 @@ class ArxivPlugin(Star):
 
     @staticmethod
     def _send_options(settings: dict) -> SendOptions:
-        """Resolve display options once for a target platform or instance."""
-        return SendOptions(
-            text_format=_normalize_text_format(settings.get("text_format", "plain")),
-            send_as_image=settings.get("send_as_image", False),
-            image_template=settings.get("image_template")
-            or image_render.DEFAULT_TEMPLATE_NAME,
-            abstract_as_image=settings.get("abstract_as_image", False),
-        )
+        return SendOptions(**settings)
 
     def list_card_templates(self) -> list[str]:
         """列出可用的卡片模板名（用户目录与内置目录的并集）。"""
@@ -281,11 +273,9 @@ class ArxivPlugin(Star):
                 else self._temp_dir
             ),
             best_mirror=self._bestMirror,
-            send=self._send_cfg,
+            summarize=self._send_cfg.get("llm_summarize", False),
             network=self._network_cfg,
             llm=self._llm_cfg,
-            default_template=self._platform_cfg.get("default", {}).get("image_template")
-            or image_render.DEFAULT_TEMPLATE_NAME,
         )
 
     async def _process_papers(
@@ -363,7 +353,7 @@ class ArxivPlugin(Star):
             if not buttons:
                 if isinstance(first, Plain):
                     first.text += f"\n\n💡 使用 /arxiv {command} 获取完整内容（含 PDF）"
-                if settings.get("use_forward"):
+                if options.use_forward:
                     forward.extend(chains)
                 else:
                     for chain in chains:
@@ -374,7 +364,7 @@ class ArxivPlugin(Star):
             if is_card:
                 yield self._make_result(chains[0])
             text = f"论文 {index} · {paper.arxiv_id}" if is_card else first.text
-            label = "获取 PDF" if self._send_cfg.get("attach_pdf", True) else "获取详情"
+            label = "获取 PDF" if options.attach_pdf else "获取详情"
             actions = (((command, label), ("search", "继续搜索"), ("help", "主菜单")),)
             if not await qq_help.send_menu(event, text, actions, seq=index):
                 yield event.plain_result(f"{text}\n\n💡 /arxiv {command}").use_t2i(
@@ -385,7 +375,7 @@ class ArxivPlugin(Star):
 
         if forward:
             message, files = formatter.build_forward_nodes(
-                forward, bot_name=settings.get("bot_name", "ArXiv Bot")
+                forward, bot_name=options.bot_name
             )
             yield self._make_result(message)
             for chain in files:
@@ -578,10 +568,9 @@ class ArxivPlugin(Star):
             yield event.plain_result("📭 处理论文时出错。")
             return
 
-        if platform_cfg.get("use_forward", False):
-            bot_name = platform_cfg.get("bot_name", "ArXiv Bot")
+        if options.use_forward:
             forwardMsg, fileChains = formatter.build_forward_nodes(
-                chains, bot_name=bot_name
+                chains, bot_name=options.bot_name
             )
             yield self._make_result(forwardMsg)
             for fileChain in fileChains:
@@ -668,8 +657,8 @@ class ArxivPlugin(Star):
             f"🔤 文本格式: {text_format_display}（当前机器人）",
             f"🌅 按图发送: {'开启' if platform_cfg.get('send_as_image') else '关闭'}",
             f"📝 摘要模式: {abstract_display}",
-            f"🖼️ PDF 截图: {'开启' if self._send_cfg.get('screenshot_pdf') else '关闭'}",
-            f"📎 附带 PDF: {'开启' if self._send_cfg.get('attach_pdf') else '关闭'}",
+            f"🖼️ PDF 截图: {'开启' if platform_cfg['screenshot_pdf'] else '关闭'}",
+            f"📎 附带 PDF: {'开启' if platform_cfg['attach_pdf'] else '关闭'}",
             f"🤖 LLM 总结: {'开启' if self._send_cfg.get('llm_summarize') else '关闭'}",
         ]
 
