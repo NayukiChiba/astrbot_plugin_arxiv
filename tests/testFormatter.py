@@ -6,11 +6,7 @@
 3. build_paper_chains 正确包含 PDF 失败时的错误消息
 """
 
-from pathlib import Path
-
-import pytest
-
-from astrbot.api.message_components import File, Image, Plain
+from astrbot.api.message_components import File, Plain
 from astrbot.core.message.message_event_result import MessageChain
 
 from ..arxiv_client import ArxivPaper

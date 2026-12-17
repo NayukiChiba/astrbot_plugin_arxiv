@@ -9,7 +9,6 @@
 import os
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -133,9 +132,9 @@ class TestPdfSkipReasonPropagation:
         for chain in chains:
             for comp in chain.chain:
                 if isinstance(comp, Plain) and "PDF 下载失败" in comp.text:
-                    assert not any(
-                        isinstance(c, File) for c in chain.chain
-                    ), "错误消息链不应包含 File"
+                    assert not any(isinstance(c, File) for c in chain.chain), (
+                        "错误消息链不应包含 File"
+                    )
 
 
 # ===========================================================================
