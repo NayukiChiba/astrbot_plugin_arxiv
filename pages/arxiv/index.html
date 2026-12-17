@@ -132,14 +132,14 @@
                   <label>
                     文本格式
                     <select id="detail-format" class="input">
-                      <option value="auto">跟随平台</option>
+                      <option value="auto">跟随机器人</option>
                       <option value="plain">纯文本</option>
                       <option value="markdown">Markdown</option>
                     </select>
                   </label>
                   <label>
                     卡片模板
-                    <input id="detail-template" class="input" list="template-list" placeholder="留空跟随平台设置" />
+                    <input id="detail-template" class="input" list="template-list" placeholder="留空跟随机器人设置" />
                   </label>
                 </div>
                 <div class="send-grid">
@@ -239,14 +239,14 @@
                   <label>
                     文本格式
                     <select id="send-format" class="input">
-                      <option value="auto">跟随平台</option>
+                      <option value="auto">跟随机器人</option>
                       <option value="plain">纯文本</option>
                       <option value="markdown">Markdown</option>
                     </select>
                   </label>
                   <label id="wrap-send-template">
                     卡片模板
-                    <input id="send-template" class="input" list="template-list" placeholder="留空跟随平台设置" />
+                    <input id="send-template" class="input" list="template-list" placeholder="留空跟随机器人设置" />
                     <datalist id="template-list"></datalist>
                   </label>
                 </div>
@@ -297,7 +297,7 @@
     <section id="tab-settings" class="tab-page hidden">
       <div class="panel">
         <div class="page-heading">
-          <div><h2>设置</h2><p class="muted">全局设置对所有机器人生效。可在「消息展示与平台适配」中单独覆盖。</p></div>
+          <div><h2>设置</h2><p class="muted">全局设置对所有机器人生效。可在「消息展示与机器人适配」中单独覆盖。</p></div>
           <div class="actions">
             <button id="btn-reload-config" class="btn"><svg><use href="#sync"/></svg>重新读取</button>
             <button id="btn-save-config" class="btn primary" disabled>保存配置</button>
