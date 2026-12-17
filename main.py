@@ -23,6 +23,7 @@ from . import (
     formatter,
     image_render,
     pdf_handler,
+    push,
     qq_help,
     settings as bot_settings,
 )
@@ -32,13 +33,9 @@ from .paper_processor import PaperProcessor
 from .paper_store import PaperStore
 from .send_options import (
     PaperArtifacts,
-    PreparedPaper,
     ProcessedPaper,
     SendOptions,
 )
-
-# 定时任务在 AstrBot 数据库中的唯一名称，用于去重
-_CRON_JOB_NAME = "arxiv_daily_push"
 
 
 def _normalize_text_format(fmt: str) -> str:
@@ -51,21 +48,6 @@ def _normalize_text_format(fmt: str) -> str:
         "plain" 或 "markdown"，非法值回退为 "plain"。
     """
     return fmt if fmt in ("plain", "markdown") else "plain"
-
-
-def _time_to_cron(time_str: str) -> str:
-    """将 HH:MM 格式的时间字符串转换为 cron 表达式。
-
-    例如 '09:00' -> '0 9 * * *', '14:30' -> '30 14 * * *'
-    """
-    try:
-        parts = time_str.strip().split(":")
-        hour = int(parts[0])
-        minute = int(parts[1]) if len(parts) > 1 else 0
-        return f"{minute} {hour} * * *"
-    except (ValueError, IndexError):
-        logger.warning("无法解析推送时间 '%s'，使用默认 09:00。", time_str)
-        return "0 9 * * *"
 
 
 class ArxivPlugin(Star):
@@ -217,236 +199,44 @@ class ArxivPlugin(Star):
 
         logger.info("ArXiv 论文推送插件已初始化。")
 
-    async def _cleanup_duplicate_jobs(self) -> None:
-        """删除数据库中同名的历史推送任务，避免出现多个未来任务。
-
-        AstrBot 每次 add_basic_job 都会新增一行记录（不按名称去重）。
-        若上次进程异常退出导致 terminate() 未执行，旧记录会遗留在
-        数据库中，WebUI 的「未来任务」页面会将其全部列出。
-        """
-        try:
-            jobs = await self.context.cron_manager.list_jobs("basic")
-        except Exception:
-            logger.exception("查询历史定时任务失败，跳过同名任务清理。")
-            return
-
-        for job in jobs:
-            if job.name != _CRON_JOB_NAME:
-                continue
-            try:
-                await self.context.cron_manager.delete_job(job.job_id)
-                logger.info("已清理旧的 ArXiv 定时任务 %s。", job.job_id)
-            except Exception:
-                logger.exception("清理旧的 ArXiv 定时任务 %s 失败。", job.job_id)
-
     async def _register_cron_job(self) -> None:
-        """注册定时推送任务。
-
-        注册前先清理同名历史任务，保证任何时刻全局只有一个推送任务。
-        """
-        await self._cleanup_duplicate_jobs()
-
-        push_time = self._push_cfg.get("push_time", "09:00")
-        timezone = self._push_cfg.get("push_timezone", "Asia/Shanghai")
-        cron_expr = _time_to_cron(push_time)
-
-        try:
-            job = await self.context.cron_manager.add_basic_job(
-                name=_CRON_JOB_NAME,
-                cron_expression=cron_expr,
-                handler=self._scheduled_push,
-                description=f"ArXiv 每日论文推送 ({push_time})",
-                timezone=timezone,
-                enabled=True,
-                persistent=False,
-            )
-            self._cron_job_id = job.job_id
-            logger.info(
-                "ArXiv 定时推送已注册: %s (%s)",
-                push_time,
-                timezone,
-            )
-        except Exception:
-            logger.exception("注册 ArXiv 定时任务失败。")
-
-    # ── 定时推送逻辑 ─────────────────────────────────────────────
+        job_id = await push.register_job(
+            self.context, self._push_cfg, self._scheduled_push
+        )
+        if job_id is not None:
+            self._cron_job_id = job_id
 
     async def _scheduled_push(self) -> None:
-        """定时推送入口：获取最新论文并发送到所有目标会话。
-
-        论文的平台无关产物（LLM 翻译/总结、PDF 下载、截图）只处理一次，
-        跨会话复用，避免多会话时重复调用 LLM 与重复下载 PDF；各会话按
-        展示设置分别格式化并投递。
-        """
-        target_sessions: list[str] = self._push_cfg.get("target_sessions", [])
-        if not target_sessions:
-            logger.info("ArXiv 定时推送：未配置目标会话，跳过。")
+        sessions = self._push_cfg.get("target_sessions", [])
+        if not sessions or not self._history:
             return
-        if not self._history:
-            return
-
-        categories = self._arxiv_cfg.get("categories", ["cs.AI"])
-        tags = self._arxiv_cfg.get("tags", [])
-        max_results = self._arxiv_cfg.get("max_results", 1)
-        timeout = self._network_cfg.get("timeout_seconds", 30)
-
-        try:
-            papers = await arxiv_client.get_latest_papers(
-                categories=categories,
-                tags=tags,
-                max_results=max_results,
-                timeout=timeout,
-            )
-        except Exception:
-            logger.exception("ArXiv 定时推送：获取论文失败。")
-            return
-
-        # 各会话未发论文的并集（去重按会话）
-        union: dict[str, arxiv_client.ArxivPaper] = {}
-        for session in target_sessions:
-            for paper in papers:
-                if not self._history.is_sent(session, paper.arxiv_id):
-                    union.setdefault(paper.arxiv_id, paper)
-        if not union:
-            logger.info("ArXiv 定时推送：所有会话均无新论文。")
-            return
-
-        # 平台无关产物仅处理一次，跨会话复用
-        processor = self._processor()
-        base_options = SendOptions()
-        prepared_map: dict[str, PreparedPaper] = {}
-        for arxiv_id, paper in union.items():
-            try:
-                prepared_map[arxiv_id] = await processor.prepare(paper, base_options)
-            except Exception:
-                logger.exception("准备论文 %s 失败，跳过。", arxiv_id)
-
-        # Apply presentation overrides only after shared preparation.
-        for session in target_sessions:
-            unsent = [
-                p for p in papers if not self._history.is_sent(session, p.arxiv_id)
-            ]
-            if not unsent:
-                continue
-            options = self._send_options(self._settings_for_session(session))
-            results: list[ProcessedPaper] = []
-            for i, paper in enumerate(unsent, 1):
-                prepared = prepared_map.get(paper.arxiv_id)
-                if not prepared:
-                    continue
-                try:
-                    results.append(
-                        await processor.format_prepared(prepared, options, index=i)
-                    )
-                except Exception:
-                    logger.exception("格式化论文 %s 失败，跳过。", paper.arxiv_id)
-            await self._deliver_results(session, results)
+        async for session, results in push.session_results(
+            sessions,
+            self._history,
+            self._arxiv_cfg,
+            self._processor(),
+            lambda session: self._send_options(self._settings_for_session(session)),
+        ):
+            if results:
+                await self._deliver_results(session, results)
 
     async def _deliver_results(
-        self,
-        session: str,
-        results: list[ProcessedPaper],
-    ) -> None:
-        """投递处理结果，并按成功处理的论文标记去重与记录论文库。
-
-        处理失败的论文不在 results 中，因此不会占用去重记录（下次推送
-        会重试），也不会产生缺产物的库记录。
-        """
-        if not results or not self._history:
-            return
-        chains = [chain for r in results for chain in r.chains]
-        await self._deliver_chains(session, chains)
-
-        self._history.mark_sent_batch(session, [r.paper.arxiv_id for r in results])
-        for r in results:
-            self._store_record(r.paper, session, r.artifacts)
-        logger.info("ArXiv 推送至 %s：成功发送 %d 篇论文。", session, len(results))
-
-    async def _send_papers_to_session(
-        self,
-        session: str,
-        papers: list[arxiv_client.ArxivPaper],
-    ) -> None:
-        """向指定会话发送论文（完整处理 + 投递，自动去重）。"""
-        if not self._history:
-            return
-
-        # 过滤已发送的论文
-        unsent_papers = [
-            p for p in papers if not self._history.is_sent(session, p.arxiv_id)
-        ]
-        if not unsent_papers:
-            logger.info("ArXiv 推送至 %s：无新论文。", session)
-            return
-
-        # Resolve the target presentation before processing.
-        options = self._send_options(self._settings_for_session(session))
-        results = await self._process_papers(unsent_papers, options)
-        await self._deliver_results(session, results)
-
-    def _store_record(
-        self,
-        paper: arxiv_client.ArxivPaper,
-        session: str,
-        artifacts: PaperArtifacts,
-    ) -> None:
-        """把处理产物（截图/卡片）持久化到论文库并写入元数据（开启存储时）。
-
-        Args:
-            paper: 论文元数据。
-            session: 目标会话 UMO。
-            artifacts: 处理产物（本地文件路径与 LLM 结果文本）。
-        """
-        if not (self._paper_store and self._paper_store_enabled):
-            return
-        screenshot_file = (
-            self._paper_store.save_screenshot(
-                paper.arxiv_id, Path(artifacts.screenshot_path)
-            )
-            if artifacts.screenshot_path
-            else ""
+        self, session: str, results: list[ProcessedPaper], *, mark_sent: bool = True
+    ) -> int:
+        """Deliver and archive a batch. Manual resends leave deduplication unchanged."""
+        chains = [chain for result in results for chain in result.chains]
+        await push.send_chains(
+            self.context, session, chains, self._settings_for_session(session)
         )
-        card_file = (
-            self._paper_store.save_card(paper.arxiv_id, Path(artifacts.card_path))
-            if artifacts.card_path
-            else ""
-        )
-        self._paper_store.record(
-            paper,
-            session,
-            screenshot_file=screenshot_file,
-            card_file=card_file,
-            abstract_zh=artifacts.abstract_zh,
-            llm_summary=artifacts.llm_summary,
-        )
-
-    async def _deliver_chains(self, session: str, chains: list[MessageChain]) -> None:
-        """按目标会话所属平台的配置（合并转发或逐条）发送消息链。"""
-        platform_cfg = self._settings_for_session(session)
-        use_forward = platform_cfg.get("use_forward", False)
-        if use_forward:
-            bot_name = platform_cfg.get("bot_name", "ArXiv Bot")
-            forwardMsg, fileChains = formatter.build_forward_nodes(
-                chains,
-                bot_name=bot_name,
-            )
-            # 先发合并转发消息
-            try:
-                await self.context.send_message(session, forwardMsg)
-            except Exception:
-                logger.exception("ArXiv 合并转发消息发送失败。")
-            # 再单独发送被提取出来的 File 链（PDF 附件）
-            for fileChain in fileChains:
-                try:
-                    await self.context.send_message(session, fileChain)
-                except Exception:
-                    logger.exception("PDF 文件发送失败 (%s)。", session)
-        else:
-            for chain in chains:
-                try:
-                    await self.context.send_message(session, chain)
-                except Exception:
-                    logger.exception("论文消息发送失败 (%s)。", session)
+        if mark_sent and self._history:
+            self._history.mark_sent_batch(session, [r.paper.arxiv_id for r in results])
+        if self._paper_store and self._paper_store_enabled:
+            for result in results:
+                self._paper_store.record_delivery(
+                    result.paper, session, result.artifacts
+                )
+        logger.info("Delivered %d papers to %s.", len(results), session)
+        return len(chains)
 
     @staticmethod
     def _make_result(chain: MessageChain) -> MessageEventResult:

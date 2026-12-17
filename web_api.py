@@ -678,17 +678,8 @@ class ArxivWebAPI:
         if not results:
             return error_response("论文处理失败，未生成任何消息", status_code=500)
 
-        chains = [c for r in results for c in r.chains]
-        await plugin._deliver_chains(session, chains)
-
-        # 去重历史与论文库（论文库仅在开启存储时写入；重发不占用去重记录）
-        if mark_sent and plugin._history:
-            plugin._history.mark_sent_batch(session, [paper.arxiv_id])
-        for r in results:
-            plugin._store_record(r.paper, session, r.artifacts)
-
-        logger.info("WebUI 发送论文 %s 至 %s。", paper.arxiv_id, session)
-        return json_response({"ok": True, "chains": len(chains)})
+        count = await plugin._deliver_results(session, results, mark_sent=mark_sent)
+        return json_response({"ok": True, "chains": count})
 
     async def api_trigger_push(self):
         """手动触发一次定时推送（用于测试）。"""
