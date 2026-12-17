@@ -15,13 +15,15 @@ class TestCronRegistration:
     @pytest.mark.asyncio
     async def test_register_cronJob(self):
         """插件初始化时注册 cron 任务，参数正确。"""
-        plugin = makePlugin({
-            "send_config": {
-                "push_time": "09:00",
-                "push_timezone": "Asia/Shanghai",
-                "target_sessions": ["test_session"],
-            },
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {
+                    "push_time": "09:00",
+                    "push_timezone": "Asia/Shanghai",
+                    "target_sessions": ["test_session"],
+                },
+            }
+        )
 
         await plugin._register_cron_job()
 
@@ -35,13 +37,15 @@ class TestCronRegistration:
     @pytest.mark.asyncio
     async def test_register_cronJob_customTime(self):
         """自定义推送时间 14:30。"""
-        plugin = makePlugin({
-            "send_config": {
-                "push_time": "14:30",
-                "push_timezone": "Asia/Shanghai",
-                "target_sessions": ["s"],
-            },
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {
+                    "push_time": "14:30",
+                    "push_timezone": "Asia/Shanghai",
+                    "target_sessions": ["s"],
+                },
+            }
+        )
 
         await plugin._register_cron_job()
 
@@ -57,9 +61,11 @@ class TestScheduledPush:
     async def test_multipleSessions(self, mockLatest: AsyncMock):
         """向所有目标会话发送。"""
         mockLatest.return_value = papers(2)
-        plugin = makePlugin({
-            "send_config": {"target_sessions": ["s1", "s2"], "use_forward": False},
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {"target_sessions": ["s1", "s2"], "use_forward": False},
+            }
+        )
         plugin.context.send_message = AsyncMock()
         plugin._history = MagicMock()
         plugin._history.is_sent = MagicMock(return_value=False)
@@ -74,9 +80,11 @@ class TestScheduledPush:
     async def test_skipsAlreadySent(self, mockLatest: AsyncMock):
         """已发送论文不重复推送。"""
         mockLatest.return_value = papers(3)
-        plugin = makePlugin({
-            "send_config": {"target_sessions": ["s1"], "use_forward": False},
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {"target_sessions": ["s1"], "use_forward": False},
+            }
+        )
         plugin.context.send_message = AsyncMock()
         plugin._history = MagicMock()
         plugin._history.is_sent = MagicMock(
@@ -95,7 +103,9 @@ class TestScheduledPush:
     async def test_noTargetSessions_skips(self, mockLatest: AsyncMock):
         """未配置目标会话时不推送。"""
         mockLatest.return_value = papers(2)
-        plugin = makePlugin({"send_config": {"target_sessions": [], "use_forward": False}})
+        plugin = makePlugin(
+            {"send_config": {"target_sessions": [], "use_forward": False}}
+        )
         plugin.context.send_message = AsyncMock()
 
         await plugin._scheduled_push()
@@ -113,12 +123,16 @@ class TestScheduledPush:
                 abs_url="https://arxiv.org/abs/2501.00001",
             )
         ]
-        plugin = makePlugin({
-            "send_config": {
-                "target_sessions": ["s1"], "use_forward": False,
-                "send_abstract": True, "abstract_as_image": False,
-            },
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {
+                    "target_sessions": ["s1"],
+                    "use_forward": False,
+                    "send_abstract": True,
+                    "abstract_as_image": False,
+                },
+            }
+        )
         plugin.context.llm_generate = AsyncMock()
         plugin.context.send_message = AsyncMock()
         plugin._history = MagicMock()
@@ -144,9 +158,11 @@ class TestScheduledPush:
     async def test_apiError_graceful(self, mockLatest: AsyncMock):
         """API 错误时不崩溃。"""
         mockLatest.side_effect = RuntimeError("arXiv API down")
-        plugin = makePlugin({
-            "send_config": {"target_sessions": ["s1"], "use_forward": False},
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {"target_sessions": ["s1"], "use_forward": False},
+            }
+        )
         plugin.context.send_message = AsyncMock()
 
         await plugin._scheduled_push()
@@ -158,9 +174,11 @@ class TestScheduledPush:
     async def test_markSentAfterSuccess(self, mockLatest: AsyncMock):
         """推送成功后标记已发送。"""
         mockLatest.return_value = papers(2)
-        plugin = makePlugin({
-            "send_config": {"target_sessions": ["sx"], "use_forward": False},
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {"target_sessions": ["sx"], "use_forward": False},
+            }
+        )
         plugin.context.send_message = AsyncMock()
         plugin._history = MagicMock()
         plugin._history.is_sent = MagicMock(return_value=False)

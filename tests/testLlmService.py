@@ -56,21 +56,27 @@ class TestSummarizePaper:
     async def test_textMode_success(self):
         ctx = _makeCtx()
         ctx.llm_generate.return_value = MagicMock(completion_text="总结内容。")
-        result = await llm_service.summarize_paper(ctx, "Paper content", provider_id="p")
+        result = await llm_service.summarize_paper(
+            ctx, "Paper content", provider_id="p"
+        )
         assert result == "总结内容。"
 
     @pytest.mark.asyncio
     async def test_customPrompt(self):
         ctx = _makeCtx()
         ctx.llm_generate.return_value = MagicMock(completion_text="OK")
-        await llm_service.summarize_paper(ctx, "C", provider_id="p", custom_prompt="CP:{content}")
+        await llm_service.summarize_paper(
+            ctx, "C", provider_id="p", custom_prompt="CP:{content}"
+        )
         assert "CP:" in ctx.llm_generate.call_args.kwargs["prompt"]
 
     @pytest.mark.asyncio
     async def test_invalidCustomPrompt_ignored(self):
         ctx = _makeCtx()
         ctx.llm_generate.return_value = MagicMock(completion_text="OK")
-        await llm_service.summarize_paper(ctx, "C", provider_id="p", custom_prompt="bad")
+        await llm_service.summarize_paper(
+            ctx, "C", provider_id="p", custom_prompt="bad"
+        )
         assert "学术论文总结助手" in ctx.llm_generate.call_args.kwargs["prompt"]
 
     @pytest.mark.asyncio
@@ -94,14 +100,17 @@ class TestSummarizeVision:
     async def test_vision_success(self):
         ctx = _makeCtx()
         ctx.llm_generate.return_value = MagicMock(completion_text="Vision summary.")
-        result = await llm_service.summarize_paper_vision(ctx, "/tmp/s.png", provider_id="p")
+        result = await llm_service.summarize_paper_vision(
+            ctx, "/tmp/s.png", provider_id="p"
+        )
         assert result == "Vision summary."
         kw = ctx.llm_generate.call_args.kwargs
         assert "image_urls" in kw
         assert "/tmp/s.png" in kw["image_urls"]
 
     @pytest.mark.asyncio
-    async def test_emptyPath_returnsEmpty(self):
+    async def test_emptyPath_reportsVisionFailure(self):
         ctx = MagicMock()
         result = await llm_service.summarize_paper_vision(ctx, "")
-        assert result == ""
+        assert result == "识图失败"
+        ctx.llm_generate.assert_not_called()

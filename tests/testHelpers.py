@@ -83,10 +83,6 @@ def findComponent(results: list[MessageEventResult], compType: type) -> Any | No
 
 def makePlugin(configOverride: dict | None = None) -> ArxivPlugin:
     """构造一个最小化可用的 ArxivPlugin 实例。"""
-    plugin = ArxivPlugin.__new__(ArxivPlugin)
-    plugin.config = MagicMock()
-    plugin.config.get = MagicMock()
-
     _cfg: dict[str, Any] = {
         "arxiv_config": {
             "categories": DEFAULT_CATEGORIES,
@@ -122,18 +118,20 @@ def makePlugin(configOverride: dict | None = None) -> ArxivPlugin:
         for section, values in configOverride.items():
             _cfg[section].update(values)
 
-    def _get(section: str, default: Any = None) -> Any:
-        return _cfg.get(section, default)
-
-    plugin.config.get = MagicMock(side_effect=_get)
+    context = MagicMock()
+    context.platform_manager.platforms_config = [
+        {"id": "test_bot", "type": "aiocqhttp"}
+    ]
+    context.get_platform_inst.return_value.meta.return_value.name = "aiocqhttp"
+    plugin = ArxivPlugin(context, _cfg)
+    plugin._migrate_config()
     plugin._data_dir = Path(tempfile.mkdtemp())
     plugin._temp_dir = plugin._data_dir / "temp"
     plugin._temp_dir.mkdir(parents=True, exist_ok=True)
     plugin._bestMirror = "https://arxiv.org"
-    plugin._history = None
-    plugin._cron_job_id = ""
+    plugin._history = MagicMock()
+    plugin._history.is_sent.return_value = False
 
-    plugin.context = MagicMock()
     plugin.context.llm_generate = AsyncMock()
     plugin.context.send_message = AsyncMock()
     plugin.context.cron_manager = MagicMock()
@@ -147,7 +145,9 @@ def makePlugin(configOverride: dict | None = None) -> ArxivPlugin:
 def makeEvent(msgStr: str = "") -> MagicMock:
     """构造 mock 的 AstrMessageEvent。"""
     event = MagicMock(spec=AstrMessageEvent)
-    event.unified_msg_origin = "test_session_001"
+    event.get_platform_name.return_value = "aiocqhttp"
+    event.get_platform_id.return_value = "test_bot"
+    event.unified_msg_origin = "test_bot:GroupMessage:test_session_001"
     event.session_id = "test_session_001"
     event.message_str = msgStr
     event.plain_result = MagicMock()

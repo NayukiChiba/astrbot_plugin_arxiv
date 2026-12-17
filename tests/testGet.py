@@ -7,10 +7,17 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from astrbot.api.message_components import File
+from astrbot.api.message_components import File, Nodes
 
 from .. import arxiv_client, pdf_handler
-from .testHelpers import collectTexts, collectYields, findComponent, makeEvent, makePlugin, paper
+from .testHelpers import (
+    collectTexts,
+    collectYields,
+    findComponent,
+    makeEvent,
+    makePlugin,
+    paper,
+)
 
 
 class TestGetCommand:
@@ -85,11 +92,15 @@ class TestGetLLM:
         """get 时开启 LLM 翻译。"""
         mockGet.return_value = paper(abstract="English abstract for get test.")
 
-        llmGen = AsyncMock(return_value=MagicMock(completion_text="获取测试的中文摘要。"))
-        plugin = makePlugin({
-            "llm_config": {"abstract_mode": "llm_chinese"},
-            "send_config": {"send_abstract": True, "abstract_as_image": False},
-        })
+        llmGen = AsyncMock(
+            return_value=MagicMock(completion_text="获取测试的中文摘要。")
+        )
+        plugin = makePlugin(
+            {
+                "llm_config": {"abstract_mode": "llm_chinese"},
+                "send_config": {"send_abstract": True, "abstract_as_image": False},
+            }
+        )
         plugin.context.llm_generate = llmGen
 
         results = await collectYields(plugin.cmd_get(makeEvent(), "2501.00001"))
@@ -116,10 +127,16 @@ class TestGetLLM:
         mockScreenshot.return_value = scrPath
 
         llmGen = AsyncMock(return_value=MagicMock(completion_text="视觉模型总结。"))
-        plugin = makePlugin({
-            "llm_config": {"llm_summarize": True},
-            "send_config": {"attach_pdf": False, "screenshot_pdf": True, "use_forward": False},
-        })
+        plugin = makePlugin(
+            {
+                "llm_config": {"llm_summarize": True},
+                "send_config": {
+                    "attach_pdf": False,
+                    "screenshot_pdf": True,
+                    "use_forward": False,
+                },
+            }
+        )
         plugin.context.llm_generate = llmGen
 
         try:
@@ -152,10 +169,15 @@ class TestGetLLM:
         mockScreenshot.return_value = scrPath
 
         llmGen = AsyncMock(return_value=MagicMock(completion_text="OK"))
-        plugin = makePlugin({
-            "llm_config": {"llm_summarize": True, "llm_summary_prompt": "INJECTED: summarize this."},
-            "send_config": {"screenshot_pdf": True},
-        })
+        plugin = makePlugin(
+            {
+                "llm_config": {
+                    "llm_summarize": True,
+                    "llm_summary_prompt": "INJECTED: summarize this.",
+                },
+                "send_config": {"screenshot_pdf": True},
+            }
+        )
         plugin.context.llm_generate = llmGen
 
         try:
@@ -182,9 +204,15 @@ class TestGetPdf:
         pdfPath.touch()
         mockDownload.return_value = pdfPath
 
-        plugin = makePlugin({
-            "send_config": {"attach_pdf": True, "screenshot_pdf": False, "use_forward": False},
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {
+                    "attach_pdf": True,
+                    "screenshot_pdf": False,
+                    "use_forward": False,
+                },
+            }
+        )
         plugin.context.llm_generate = AsyncMock()
 
         try:
@@ -197,14 +225,22 @@ class TestGetPdf:
     @pytest.mark.asyncio
     @patch.object(arxiv_client, "get_paper_by_id", new_callable=AsyncMock)
     @patch.object(pdf_handler, "download_pdf", new_callable=AsyncMock)
-    async def test_downloadFailure_showsError(self, mockDownload: AsyncMock, mockGet: AsyncMock):
+    async def test_downloadFailure_showsError(
+        self, mockDownload: AsyncMock, mockGet: AsyncMock
+    ):
         """PDF 下载失败时消息中包含错误提示。"""
         mockGet.return_value = paper()
         mockDownload.return_value = None
 
-        plugin = makePlugin({
-            "send_config": {"attach_pdf": True, "screenshot_pdf": False, "use_forward": False},
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {
+                    "attach_pdf": True,
+                    "screenshot_pdf": False,
+                    "use_forward": False,
+                },
+            }
+        )
         plugin.context.llm_generate = AsyncMock()
 
         results = await collectYields(plugin.cmd_get(makeEvent(), "2501.00001"))
@@ -215,7 +251,9 @@ class TestGetPdf:
     @pytest.mark.asyncio
     @patch.object(arxiv_client, "get_paper_by_id", new_callable=AsyncMock)
     @patch.object(pdf_handler, "download_pdf", new_callable=AsyncMock)
-    async def test_sizeExceeded_showsError(self, mockDownload: AsyncMock, mockGet: AsyncMock):
+    async def test_sizeExceeded_showsError(
+        self, mockDownload: AsyncMock, mockGet: AsyncMock
+    ):
         """PDF 超出大小限制时显示错误。"""
         mockGet.return_value = paper()
         mockDownload.side_effect = pdf_handler.PdfSizeExceededError(
@@ -224,9 +262,15 @@ class TestGetPdf:
             max_bytes=20 * 1024 * 1024,
         )
 
-        plugin = makePlugin({
-            "send_config": {"attach_pdf": True, "screenshot_pdf": False, "use_forward": False},
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {
+                    "attach_pdf": True,
+                    "screenshot_pdf": False,
+                    "use_forward": False,
+                },
+            }
+        )
         plugin.context.llm_generate = AsyncMock()
 
         results = await collectYields(plugin.cmd_get(makeEvent(), "2501.00001"))
@@ -246,16 +290,22 @@ class TestGetPdf:
         pdfPath.write_bytes(b"%PDF-1.4\ncontent")
         mockDownload.return_value = pdfPath
 
-        plugin = makePlugin({
-            "send_config": {
-                "attach_pdf": True, "screenshot_pdf": False,
-                "use_forward": True, "bot_name": "TestBot",
-            },
-        })
+        plugin = makePlugin(
+            {
+                "send_config": {
+                    "attach_pdf": True,
+                    "screenshot_pdf": False,
+                    "use_forward": True,
+                    "bot_name": "TestBot",
+                },
+            }
+        )
         plugin.context.llm_generate = AsyncMock()
 
         try:
             results = await collectYields(plugin.cmd_get(makeEvent(), "2501.00001"))
+            nodes = findComponent(results, Nodes)
+            assert nodes and all(node.name == "TestBot" for node in nodes.nodes)
             assert findComponent(results, File) is not None, (
                 "合并转发模式下 PDF 应作为独立 File 消息发送"
             )

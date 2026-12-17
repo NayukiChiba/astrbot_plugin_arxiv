@@ -8,7 +8,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from .. import arxiv_client
-from .testHelpers import collectTexts, collectYields, makeEvent, makePlugin, paper, papers
+from .testHelpers import (
+    collectTexts,
+    collectYields,
+    makeEvent,
+    makePlugin,
+    paper,
+    papers,
+)
 
 
 class TestSearchCommand:
@@ -106,9 +113,7 @@ class TestSearchCommand:
         plugin = makePlugin()
         event = makeEvent()
 
-        results = await collectYields(
-            plugin.cmd_search(event, "nonexistent12345")
-        )
+        results = await collectYields(plugin.cmd_search(event, "nonexistent12345"))
 
         assert "未找到" in collectTexts(results)
 

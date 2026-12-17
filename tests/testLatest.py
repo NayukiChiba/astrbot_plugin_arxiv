@@ -76,7 +76,9 @@ class TestLatestCommand:
     async def test_forwardMode(self, mockLatest: AsyncMock):
         """合并转发模式下正常工作。"""
         mockLatest.return_value = papers(2)
-        plugin = makePlugin({"send_config": {"use_forward": True, "bot_name": "TestBot"}})
+        plugin = makePlugin(
+            {"send_config": {"use_forward": True, "bot_name": "TestBot"}}
+        )
 
         results = await collectYields(plugin.cmd_latest(makeEvent()))
 

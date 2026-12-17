@@ -78,10 +78,12 @@ class TestArxivPaper:
 
     def test_publishedDate_isoFormat(self):
         from ..arxiv_client import ArxivPaper
+
         p = ArxivPaper(published="2025-03-15T00:00:00Z")
         assert p.published_date == "2025-03-15"
 
     def test_publishedDate_invalidFormat(self):
         from ..arxiv_client import ArxivPaper
+
         p = ArxivPaper(published="not a date")
         assert p.published_date == "not a date"
