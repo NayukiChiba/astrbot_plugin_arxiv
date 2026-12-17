@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: #fbfbfa;
+    color: #202224;
+    font: max(16px, 3.12vw)/1.72 "MiSans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "Microsoft YaHei", Arial, sans-serif;
+    overflow-wrap: anywhere;
+    padding: 3.75vw 4vw 5vw;
+  }
+  header, .brand { display: flex; align-items: center; gap: .4em; }
+  header { justify-content: space-between; font-family: "Outfit", -apple-system, "Segoe UI", sans-serif; }
+  .brand { font-size: 1.12em; font-weight: 650; letter-spacing: -.02em; }
+  .brand-icon { width: 1.22em; height: 1.22em; flex: none; }
+  .version { font-size: .75em; color: #666b70; letter-spacing: .02em; }
+  main { padding-top: 4.5vw; }
+  h1 { font-size: 1.86em; font-weight: 720; letter-spacing: -.035em; line-height: 1.24; text-wrap: balance; }
+  h2 { margin: 1.18em 0 .48em; padding-top: .48em; border-top: 1px solid #d4d8db; font-size: 1.28em; line-height: 1.28; }
+  .authors { color: #555b60; margin-top: .65em; font-size: .91em; line-height: 1.45; }
+  .meta { color: #2f78a5; font-size: .82em; margin-top: .7em; }
+  time { margin-left: .8em; color: #666b70; }
+  blockquote { padding: .7em .9em; background: #f2f3f3; border-left: .16em solid #2f86bd; }
+  .notice { color: #6f5636; font-size: .89em; margin-top: 1em; }
+  img { display: block; width: 100%; border: 1px solid #d9dcde; }
+  footer { margin-top: 1.65em; padding-top: .9em; border-top: 1px solid #d9dcde; font-size: .81em; color: #2f78a5; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <!-- AstrBot's native T2I mark, from astrbot/core/utils/t2i/template/base.html. -->
+    <svg class="brand-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <g transform="translate(0.8 0.9)">
+          <g transform="translate(0 32)">
+            <path d="m246.3 328.1-17.8 41.2c-6.4 14.8-26.9 14.8-33.3 0l-17.8-41.2c-14.9-34.2-41.8-61.4-75.3-76.3l-48.8-21.6c-14.7-6.5-14.7-27.9 0-34.4l47.2-21c34.4-15.3 61.7-43.5 76.4-78.8l18-43.7c6.3-15.2 27.3-15.2 33.6 0l18 43.7c14.7 35.3 42 63.6 76.4 78.8l47.2 21c14.7 6.5 14.7 27.9 0 34.4l-48.8 21.6c-33.5 14.8-60.4 42.1-75.3 76.2z" fill="#2f86bd" transform="translate(0 35)" />
+            <path d="m402.2 449.3-5.3 12.2c-3.5 7.9-14.4 7.9-17.9 0l-5.3-12.2c-8.4-19.3-23.6-34.6-42.4-43l-15.4-6.9c-7.9-3.5-7.9-14.9 0-18.4l14.5-6.5c19.4-8.6 34.8-24.5 43.1-44.5l5.4-13.1c3.4-8.1 14.6-8.1 18 0l5.4 13.1c8.3 19.9 23.7 35.8 43.1 44.5l14.5 6.5c7.9 3.5 7.9 14.9 0 18.4l-15.4 6.9c-19 8.3-34.1 23.7-42.5 43z" fill="#2f86bd" transform="matrix(0.95 0 0 0.95 22 -278)" />
+          </g>
+        </g>
+      </svg>
+    AstrBot
+  </div>
+  <span class="version">arXiv{% if index > 0 %} · #{{ index }}{% endif %}</span>
+</header>
+<main>
+  <h1>{{ title_html | safe }}</h1>
+  {% if authors_html %}<div class="authors">{{ authors_html | safe }}</div>{% endif %}
+  <div class="meta">
+    {{ category | e }}{% if tags %} · {{ tags.split(", ")[1:] | join(" · ") | e }}{% endif %}
+    {% if published %}<time>{{ published | e }}</time>{% endif %}
+  </div>
+  {% if abstract_html %}<h2>摘要</h2><p>{{ abstract_html | safe }}</p>{% endif %}
+  {% if summary_html %}<h2>AI 总结</h2><blockquote>{{ summary_html | safe }}</blockquote>
+  {% elif summary_failure %}<p class="notice">AI 总结 · 识图失败</p>{% endif %}
+  {% if screenshot_b64 %}<h2>论文首页</h2><img src="data:image/png;base64,{{ screenshot_b64 | e }}" alt="PDF 首页">{% endif %}
+  {% if extra_html %}<p class="notice">{{ extra_html | safe }}</p>{% endif %}
+</main>
+<footer>{% if arxiv_id and arxiv_id not in abs_url %}arXiv:{{ arxiv_id | e }} {% endif %}{{ abs_url | e }}</footer>
+</body>
+</html>
