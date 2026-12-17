@@ -38,7 +38,7 @@ Use the moon or sun icon to switch themes. On narrow screens the paper details a
 
 ## Preview the paper card
 
-The four built-in templates are Minimal (`minimal`), arXiv abstract page (`arxiv`), Sunrise (`default`) and AstrBot (`astrbot`). On 4.23.0, enter the template name directly in plugin settings.
+The four built-in templates are Minimal (`minimal`), arXiv abstract page (`arxiv`, the default), Sunrise (`sunrise`) and AstrBot (`astrbot`). On 4.23.0, enter the template name directly in plugin settings.
 
 ![Four template thumbnails and the current selection](../images/template-picker.png)
 
@@ -49,7 +49,7 @@ The four built-in templates are Minimal (`minimal`), arXiv abstract page (`arxiv
 
 ![Example of the default paper card](../images/paper-card.jpg)
 
-Reloading upgrades untouched copies of the previous default template. To keep a customized `default.html` alongside the new design, rename your copy and reload the plugin.
+On reload, the previous built-in name `default` migrates to `arxiv`. The plugin preserves customized copies of `default.html` and their settings. To keep using Sunrise, select `sunrise`. Your delivery mode stays unchanged.
 
 ## Settings
 

@@ -126,15 +126,15 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 | 模板 | 配置名 | 排版 |
 | --- | --- | --- |
 | 简约 | `minimal` | 白底紧凑排版，标题优先 |
-| arXiv 原站 | `arxiv` | 仿论文详情页的红色页头、蓝色作者行和引用信息 |
-| 日出山脊 | `default` | 默认模板，深蓝插画刊头和独立 AI 总结区 |
+| arXiv 原站 | `arxiv` | 默认模板，仿论文详情页的红色页头、蓝色作者行和引用信息 |
+| 日出山脊 | `sunrise` | 深蓝插画刊头和独立 AI 总结区 |
 | AstrBot | `astrbot` | 沿用 AstrBot 文转图的双星标志、蓝色强调和分隔线 |
 
 长期使用时，在「设置 → 消息展示与机器人适配」中开启「整篇渲染为卡片」，选择缩略图并保存。也可以为单个机器人选择「整篇卡片」和独立模板。旧版宿主可直接填写上表中的配置名。
 
-插件重载时会将内置 HTML + Jinja2 模板安装到插件数据目录（如 `data/plugin_data/astrbot_plugin_arxiv/templates/`）。与旧版原文件完全相同的 `default.html` 会自动升级，修改过的文件会保留。
+插件重载时会将内置 HTML + Jinja2 模板安装到插件数据目录（如 `data/plugin_data/astrbot_plugin_arxiv/templates/`）。旧版内置模板名 `default` 自动迁移为 `arxiv`。修改过的 `default.html` 和对应设置会保留。
 
-- 修改 `default.html` 可调整默认卡片样式
+- 修改 `arxiv.html` 可调整默认卡片样式
 - 添加自己的 `.html` 模板文件后，将 `image_template` 配置为文件名（不含后缀）即可启用
 
 模板中可用的 Jinja2 变量：
