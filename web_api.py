@@ -198,9 +198,9 @@ class ArxivWebAPI:
     async def api_config_get(self):
         """返回当前完整插件配置（六分组）。"""
         cfg = self.plugin.config
-        return json_response(
-            {group: cfg.get(group, {}) for group in self._EDITABLE_CONFIG}
-        )
+        result = {group: cfg.get(group, {}) for group in self._EDITABLE_CONFIG}
+        result["schema"] = cfg.schema
+        return json_response(result)
 
     async def api_config_update(self):
         """更新指定配置组并保存。仅接受已知的六个配置组。

@@ -5,6 +5,7 @@
  */
 
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
+const root = document.documentElement;
 
 const state = {
   overview: null,
@@ -529,171 +530,189 @@ async function triggerPush() {
 
 // ── 设置（在线修改配置） ──────────────────────────────
 
-// 向实例级适配列表添加一行（entry 为空对象时添加空行）
-function addInstanceRow(entry = {}) {
-  const row = document.createElement("div");
-  row.className = "instance-row";
-  row.innerHTML = `
-    <input class="input inst-session" list="session-list" placeholder="机器人所在会话 UMO" value="${escapeHtml(entry.session || "")}" />
-    <select class="input inst-format">
-      <option value="plain">plain</option>
-      <option value="markdown">markdown</option>
-    </select>
-    <label class="check"><input type="checkbox" class="inst-forward" ${entry.use_forward ? "checked" : ""} /> 合并转发</label>
-    <input class="input inst-bot-name" placeholder="机器人昵称" value="${escapeHtml(entry.bot_name || "")}" />
-    <button class="btn inst-remove">删除</button>`;
-  row.querySelector(".inst-format").value = entry.text_format || "plain";
-  row.querySelector(".inst-remove").addEventListener("click", () => row.remove());
-  $("instances-list").appendChild(row);
+// Both editors use the plugin schema for field order, defaults and labels.
+function element(parent, tag, className, text = "") {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  parent.append(node);
+  return node;
 }
 
-// 多行文本框解析为非空行数组
-function configLines(id) {
-  return $(id).value
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
+function renderFields(parent, items, values) {
+  const conditions = [];
+  for (const [key, meta] of Object.entries(items)) {
+    if (meta.invisible) continue;
+    if (meta.type === "object") {
+      const block = element(parent, "section", "settings-layer");
+      element(block, "h4", "", meta.description);
+      element(block, "p", "muted", meta.hint);
+      values[key] ??= {};
+      renderFields(block, meta.items, values[key]);
+      continue;
+    }
+    if (meta.type === "template_list") {
+      const block = element(parent, "section", "instances");
+      const head = element(block, "div", "instances-head");
+      element(head, "h4", "", meta.description);
+      const add = element(head, "button", "btn small", "添加实例");
+      add.type = "button";
+      element(block, "p", "muted", meta.hint);
+      const entries = (values[key] ??= []);
+      const addRow = (entry) => {
+        const row = element(block, "div", "instance-row");
+        entry.__template_key = "instance";
+        renderFields(row, meta.templates.instance.items, entry);
+        const remove = element(row, "button", "btn small", "删除此实例");
+        remove.type = "button";
+        remove.onclick = () => {
+          entries.splice(entries.indexOf(entry), 1);
+          row.remove();
+        };
+      };
+      entries.forEach(addRow);
+      add.onclick = () => {
+        const entry = {};
+        entries.push(entry);
+        addRow(entry);
+        block.lastChild.querySelector("input").focus();
+      };
+      continue;
+    }
+
+    const flag = meta.type === "bool";
+    const list = meta.type === "list";
+    const label = element(parent, "label", flag ? "toggle" : "");
+    const title = element(label, "span", flag ? "check" : "",
+      meta.description + (list ? "（每行一个）" : ""));
+    const tag = meta.options ? "select" : list || meta.type === "text" ? "textarea" : "input";
+    const input = element(label, tag, flag ? "" : "input");
+    input.name = key;
+    const value = (values[key] ??= meta.default);
+    if (flag) {
+      input.type = "checkbox";
+      input.checked = value;
+      title.prepend(input);
+    } else {
+      if (meta.options) {
+        meta.options.forEach((option, i) => input.add(new Option(meta.labels?.[i] || option, option)));
+      } else if (meta.type === "int") {
+        input.type = "number";
+        input.min = meta.min ?? 1;
+        if (meta.max) input.max = meta.max;
+        input.required = true;
+      } else if (key === "push_time") {
+        input.type = "time";
+        input.required = true;
+      } else if (key === "session" || key === "image_template") {
+        input.setAttribute("list", key === "session" ? "session-list" : "template-list");
+        input.required = key === "session";
+      } else if (meta._special === "select_provider") {
+        input.placeholder = "提供商 ID";
+      }
+      input.value = list ? value.join("\n") : value;
+    }
+    if (meta.hint) element(label, "small", "muted", meta.hint);
+    if (meta.condition) {
+      conditions.push(() => label.classList.toggle("hidden",
+        Object.entries(meta.condition).some(([k, v]) => values[k] !== v)));
+    }
+    input.oninput = () => {
+      if (flag) values[key] = input.checked;
+      else if (list) values[key] = input.value.split("\n").map((s) => s.trim()).filter(Boolean);
+      else if (meta.type === "int") values[key] = input.valueAsNumber;
+      else values[key] = meta.type === "text" ? input.value : input.value.trim();
+      conditions.forEach((refresh) => refresh());
+    };
+  }
+  conditions.forEach((refresh) => refresh());
 }
 
 async function loadConfigForm() {
+  const form = $("settings-form");
+  $("save-settings-bottom").disabled = $("btn-save-config").disabled = true;
   try {
-    const cfg = await bridge.apiGet("config");
-    state.fullConfig = cfg;
-    const arxiv = cfg.arxiv_config || {};
-    const push = cfg.push_config || {};
-    const send = cfg.send_config || {};
-    const pcfg = cfg.platform_config || {};
-    const storage = cfg.storage_config || {};
-    const llm = cfg.llm_config || {};
-
-    // ArXiv 获取
-    $("cfg-categories").value = (arxiv.categories || []).join("\n");
-    $("cfg-tags").value = (arxiv.tags || []).join("\n");
-    $("cfg-max-results").value = arxiv.max_results ?? 1;
-    $("cfg-timeout").value = arxiv.timeout_seconds ?? 30;
-    $("cfg-pdf-mirrors").value = (arxiv.pdf_mirrors || []).join("\n");
-
-    // 定时推送
-    $("cfg-push-time").value = push.push_time || "09:00";
-    $("cfg-push-timezone").value = push.push_timezone || "Asia/Shanghai";
-    $("cfg-target-sessions").value = (push.target_sessions || []).join("\n");
-    $("cfg-history-days").value = push.history_retention_days ?? 30;
-
-    // 发送内容
-    $("cfg-send-abstract").checked = send.send_abstract !== false;
-    $("cfg-abstract-as-image").checked = send.abstract_as_image === true;
-    $("cfg-attach-pdf").checked = send.attach_pdf !== false;
-    $("cfg-screenshot-pdf").checked = send.screenshot_pdf !== false;
-    $("cfg-screenshot-dpi").value = send.screenshot_dpi ?? 150;
-    $("cfg-max-pdf-size").value = send.max_pdf_size_mb ?? 20;
-
-    // 平台适配
-    $("cfg-send-as-image").checked = pcfg.send_as_image === true;
-    $("cfg-image-template").value = pcfg.image_template || "default";
-    $("cfg-default-format").value = pcfg.default?.text_format || "plain";
-    $("cfg-qqofficial-format").value = pcfg.qqofficial?.text_format || "markdown";
-    $("cfg-aiocqhttp-forward").checked = pcfg.aiocqhttp?.use_forward === true;
-    $("cfg-aiocqhttp-bot-name").value = pcfg.aiocqhttp?.bot_name || "ArXiv Bot";
-    $("instances-list").innerHTML = "";
-    (pcfg.instances || []).forEach((entry) => addInstanceRow(entry));
-
-    // 论文库存储
-    $("cfg-store-papers").checked = storage.store_papers !== false;
-    $("cfg-retention-days").value = storage.paper_retention_days ?? 7;
-
-    // LLM 赋能
-    $("cfg-abstract-mode").value = llm.abstract_mode || "original";
-    $("cfg-translate-provider").value = llm.translate_provider_id || "";
-    $("cfg-llm-summarize").checked = llm.llm_summarize === true;
-    $("cfg-summarize-provider").value = llm.summarize_provider_id || "";
-    $("cfg-summary-prompt").value = llm.llm_summary_prompt || "";
-
+    const { schema, ...config } = await bridge.apiGet("config");
+    form.replaceChildren();
+    const nav = $("settings-nav");
+    nav.replaceChildren();
+    for (const [key, meta] of Object.entries(schema)) {
+      const block = element(form, "section", "settings-block");
+      block.id = "settings-" + key;
+      const jump = element(nav, "button", "", meta.description);
+      const number = document.createElement("span");
+      number.textContent = String(nav.children.length).padStart(2, "0");
+      jump.prepend(number);
+      jump.onclick = () => block.scrollIntoView({ block: "start" });
+      element(block, "h3", "", meta.description);
+      element(block, "p", "muted", meta.hint);
+      const fields = key === "platform_config" ? element(block, "div", "layers") : block;
+      renderFields(fields, meta.items, config[key]);
+    }
+    $("confirm-clear").checked = false;
+    $("clear-warning").classList.add("hidden");
+    const storage = form.elements.namedItem("store_papers");
+    storage.addEventListener("change", () => {
+      $("confirm-clear").checked = false;
+      $("clear-warning").classList.toggle("hidden",
+        storage.checked || !state.savedConfig.storage_config.store_papers);
+    });
+    state.fullConfig = config;
+    state.savedConfig = structuredClone(config);
     $("config-status").textContent = "";
+    $("save-settings-bottom").disabled = $("btn-save-config").disabled = false;
+    updateSettingsNav();
   } catch (e) {
     toast(`读取配置失败: ${e.message || e}`);
   }
 }
 
-async function saveConfigForm() {
-  const btn = $("btn-save-config");
-  btn.disabled = true;
-  try {
-    const full = state.fullConfig || {};
-    const pcfg = full.platform_config || {};
-    // 收集实例级适配行（跳过未填会话的行）
-    const instances = [...document.querySelectorAll("#instances-list .instance-row")]
-      .map((row) => ({
-        session: row.querySelector(".inst-session").value.trim(),
-        text_format: row.querySelector(".inst-format").value,
-        use_forward: row.querySelector(".inst-forward").checked,
-        bot_name: row.querySelector(".inst-bot-name").value.trim() || "ArXiv Bot",
-      }))
-      .filter((e) => e.session);
+function updateSettingsNav() {
+  const nav = $("settings-nav");
+  if ($("tab-settings").classList.contains("hidden") || !nav.children.length) return;
+  const groups = [...$("settings-form").children];
+  const atBottom = window.scrollY + window.innerHeight >= root.scrollHeight - 2;
+  let current = 0;
+  groups.forEach((block, i) => {
+    if (atBottom || block.getBoundingClientRect().top <= 155) current = i;
+  });
+  [...nav.children].forEach((btn, i) => btn.classList.toggle("active", i === current));
+}
 
-    // 每组基于已读配置展开覆盖，避免丢失未在表单中暴露的键
-    const updates = [
-      ["arxiv_config", {
-        ...(full.arxiv_config || {}),
-        categories: configLines("cfg-categories"),
-        tags: configLines("cfg-tags"),
-        max_results: Number($("cfg-max-results").value) || 1,
-        timeout_seconds: Number($("cfg-timeout").value) || 30,
-        pdf_mirrors: configLines("cfg-pdf-mirrors"),
-      }],
-      ["push_config", {
-        ...(full.push_config || {}),
-        push_time: $("cfg-push-time").value.trim() || "09:00",
-        push_timezone: $("cfg-push-timezone").value.trim() || "Asia/Shanghai",
-        target_sessions: configLines("cfg-target-sessions"),
-        history_retention_days: Number($("cfg-history-days").value) || 30,
-      }],
-      ["send_config", {
-        ...(full.send_config || {}),
-        send_abstract: $("cfg-send-abstract").checked,
-        abstract_as_image: $("cfg-abstract-as-image").checked,
-        attach_pdf: $("cfg-attach-pdf").checked,
-        screenshot_pdf: $("cfg-screenshot-pdf").checked,
-        screenshot_dpi: Number($("cfg-screenshot-dpi").value) || 150,
-        max_pdf_size_mb: Number($("cfg-max-pdf-size").value) || 20,
-      }],
-      ["platform_config", {
-        ...pcfg,
-        send_as_image: $("cfg-send-as-image").checked,
-        image_template: $("cfg-image-template").value.trim() || "default",
-        default: { ...(pcfg.default || {}), text_format: $("cfg-default-format").value },
-        aiocqhttp: {
-          ...(pcfg.aiocqhttp || {}),
-          use_forward: $("cfg-aiocqhttp-forward").checked,
-          bot_name: $("cfg-aiocqhttp-bot-name").value.trim() || "ArXiv Bot",
-        },
-        qqofficial: { ...(pcfg.qqofficial || {}), text_format: $("cfg-qqofficial-format").value },
-        instances,
-      }],
-      ["storage_config", {
-        ...(full.storage_config || {}),
-        store_papers: $("cfg-store-papers").checked,
-        paper_retention_days: Number($("cfg-retention-days").value) || 7,
-      }],
-      ["llm_config", {
-        ...(full.llm_config || {}),
-        abstract_mode: $("cfg-abstract-mode").value,
-        translate_provider_id: $("cfg-translate-provider").value.trim(),
-        llm_summarize: $("cfg-llm-summarize").checked,
-        summarize_provider_id: $("cfg-summarize-provider").value.trim(),
-        llm_summary_prompt: $("cfg-summary-prompt").value,
-      }],
-    ];
-    for (const [group, values] of updates) {
+async function saveConfigForm() {
+  if (!$("settings-form").reportValidity()) return;
+  const config = state.fullConfig;
+  if (state.savedConfig.storage_config.store_papers && !config.storage_config.store_papers &&
+      !$("confirm-clear").checked) {
+    $("clear-warning").classList.remove("hidden");
+    $("confirm-clear").focus();
+    toast("请确认是否清空论文库");
+    return;
+  }
+
+  const btn = $("btn-save-config");
+  $("save-settings-bottom").disabled = btn.disabled = true;
+  const storageChanged = state.savedConfig.storage_config.store_papers !== config.storage_config.store_papers;
+  try {
+    for (const [group, fields] of Object.entries(config)) {
+      const previous = state.savedConfig[group];
+      const changes = Object.entries(fields).filter(([key, value]) =>
+        JSON.stringify(previous[key]) !== JSON.stringify(value));
+      if (!changes.length) continue;
+      const values = structuredClone(Object.fromEntries(changes));
       await bridge.apiPost("config", { group, values });
+      Object.assign(previous, values);
     }
-    $("config-status").textContent = "已保存，配置即时生效。";
+    $("clear-warning").classList.add("hidden");
+    $("config-status").textContent = "配置已保存";
     toast("配置已保存");
     await loadOverview();
+    if (storageChanged) await loadLibrary();
   } catch (e) {
     toast(`保存失败: ${e.message || e}`);
     $("config-status").textContent = "保存失败";
   } finally {
-    btn.disabled = false;
+    $("save-settings-bottom").disabled = btn.disabled = false;
   }
 }
 
@@ -743,7 +762,8 @@ function bindEvents() {
       $("tab-library").classList.toggle("hidden", name !== "library");
       $("tab-fetcher").classList.toggle("hidden", name !== "fetcher");
       $("tab-settings").classList.toggle("hidden", name !== "settings");
-      if (name === "settings") loadConfigForm();
+      if (name === "settings" && !state.fullConfig) loadConfigForm();
+      updateSettingsNav();
     });
   });
 
@@ -806,7 +826,8 @@ function bindEvents() {
   $("btn-resend").addEventListener("click", resendDetail);
   $("btn-save-config").addEventListener("click", saveConfigForm);
   $("btn-reload-config").addEventListener("click", loadConfigForm);
-  $("btn-add-instance").addEventListener("click", () => addInstanceRow());
+  window.addEventListener("scroll", updateSettingsNav, { passive: true });
+  $("save-settings-bottom").onclick = saveConfigForm;
   $("btn-reload-library").addEventListener("click", async () => {
     await loadOverview();
     await loadLibrary();
