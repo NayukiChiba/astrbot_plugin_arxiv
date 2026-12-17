@@ -3,7 +3,7 @@
 模板文件存放于两处：
 - 内置目录 ``templates/``（随插件发布，提供 default.html 等内置模板）；
 - 用户目录 ``<插件数据目录>/templates/``，插件初始化时会把内置模板
-  复制过去（不覆盖已有文件），用户可修改副本或添加自己的 ``.html``
+  复制过去（只更新未修改的旧版默认模板），用户可修改副本或添加自己的 ``.html``
   模板，并通过配置项 ``image_template`` 按文件名（不含扩展名）选用。
 
 模板通过 AstrBot 的 t2i 服务（``Star.html_render``）渲染为图片，
@@ -28,10 +28,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from astrbot.api import logger
 
@@ -43,13 +45,17 @@ from .llm_service import VISION_FAILURE_TEXT
 BUILTIN_TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 # 默认模板名（不含扩展名）
 DEFAULT_TEMPLATE_NAME = "default"
+# Only replace byte-identical copies of the original blue card.
+_LEGACY_DEFAULT_SHA256 = (
+    "59456affb0695f3d6f16a1a5139ce50dfee80e8cafe4c911830bd69aa6eff786"
+)
 
 # 模板名仅允许字母数字、下划线、连字符与中文等 Unicode 字符，防止路径穿越
 _VALID_TEMPLATE_NAME = re.compile(r"^[\w\-]+$")
 
 
 def install_builtin_templates(user_template_dir: Path) -> None:
-    """将内置模板复制到用户模板目录，已存在的文件不覆盖。
+    """安装内置模板，仅更新未经修改的旧版默认模板。
 
     用户可直接修改副本或添加新的 .html 模板文件；
     插件升级重新安装时不会覆盖用户的修改。
@@ -61,9 +67,20 @@ def install_builtin_templates(user_template_dir: Path) -> None:
         user_template_dir.mkdir(parents=True, exist_ok=True)
         for src in BUILTIN_TEMPLATE_DIR.glob("*.html"):
             dst = user_template_dir / src.name
-            if not dst.exists():
-                shutil.copy2(src, dst)
-                logger.info("已安装内置卡片模板: %s", dst)
+            if dst.is_symlink():
+                continue
+            if dst.exists() and (
+                dst.name != f"{DEFAULT_TEMPLATE_NAME}.html"
+                or not dst.is_file()
+                or hashlib.sha256(dst.read_bytes()).hexdigest()
+                != _LEGACY_DEFAULT_SHA256
+            ):
+                continue
+            with TemporaryDirectory(dir=user_template_dir) as staging:
+                staged = Path(staging) / src.name
+                shutil.copy2(src, staged)
+                staged.replace(dst)
+            logger.info("Installed built-in card template: %s", dst)
     except OSError:
         logger.exception("安装内置卡片模板失败。")
 
