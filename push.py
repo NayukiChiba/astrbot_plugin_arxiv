@@ -98,8 +98,10 @@ async def session_results(
     history: SentHistory,
     arxiv: dict,
     processor: PaperProcessor,
+    *,
+    base_options: SendOptions,
     options_for_session: Callable[[str], SendOptions],
-) -> AsyncIterator[tuple[str, list[ProcessedPaper]]]:
+) -> AsyncIterator[tuple[str, SendOptions, list[ProcessedPaper]]]:
     """Prepare each unseen paper once and render it for every destination.
 
     Args:
@@ -107,10 +109,11 @@ async def session_results(
         history: Live delivery history for per-session deduplication.
         arxiv: Paper categories, keywords and result limit.
         processor: Resources for this run.
+        base_options: Global content switches used before per-bot formatting.
         options_for_session: Resolve current settings for a destination.
 
     Yields:
-        A session ID and its successfully processed papers.
+        A session ID, its effective options and successfully processed papers.
     """
     categories = arxiv.get("categories", ["cs.AI"])
     tags = arxiv.get("tags", [])
@@ -136,7 +139,6 @@ async def session_results(
         logger.info("ArXiv 定时推送：所有会话均无新论文。")
         return
     # 平台无关产物仅处理一次，跨会话复用
-    base_options = SendOptions()
     prepared_map: dict[str, PreparedPaper] = {}
     for arxiv_id, paper in union.items():
         try:
@@ -160,11 +162,11 @@ async def session_results(
                 )
             except Exception:
                 logger.exception("格式化论文 %s 失败，跳过。", paper.arxiv_id)
-        yield session, results
+        yield session, options, results
 
 
 async def send_chains(
-    context: Context, session: str, chains: list[MessageChain], settings: dict
+    context: Context, session: str, chains: list[MessageChain], options: SendOptions
 ) -> None:
     """Send a batch, keeping file attachments outside forwarded messages.
 
@@ -172,14 +174,12 @@ async def send_chains(
         context: Host providing message delivery.
         session: Destination UMO.
         chains: Messages in presentation order.
-        settings: Effective settings for the destination bot.
+        options: Effective settings for the destination bot.
     """
-    use_forward = settings.get("use_forward", False)
-    if use_forward:
-        bot_name = settings.get("bot_name", "ArXiv Bot")
+    if options.use_forward:
         forwardMsg, fileChains = formatter.build_forward_nodes(
             chains,
-            bot_name=bot_name,
+            bot_name=options.bot_name,
         )
         # 先发合并转发消息
         try:

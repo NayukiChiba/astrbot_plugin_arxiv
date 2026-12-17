@@ -33,10 +33,9 @@ class PaperProcessor:
     temp_dir: Path
     download_dir: Path
     best_mirror: str
-    send: dict
+    summarize: bool
     network: dict
     llm: dict
-    default_template: str
 
     async def prepare(
         self,
@@ -50,7 +49,7 @@ class PaperProcessor:
 
         Args:
             paper: 论文元数据。
-            options: 发送覆盖选项，值为 None 的字段跟随配置。
+            options: 本次发送的生效选项。
 
         Returns:
             平台无关产物，供 ``format_prepared`` 使用。
@@ -60,16 +59,9 @@ class PaperProcessor:
         summary_text = ""
         screenshot_path = ""
         pdf_path_str = ""
-        # 覆盖参数为 None 时跟随配置，否则使用调用方覆盖值（WebUI 测试用）
         attach_pdf = options.attach_pdf
-        if attach_pdf is None:
-            attach_pdf = self.send.get("attach_pdf", True)
         screenshot_pdf = options.screenshot_pdf
-        if screenshot_pdf is None:
-            screenshot_pdf = self.send.get("screenshot_pdf", True)
         send_abstract = options.send_abstract
-        if send_abstract is None:
-            send_abstract = self.send.get("send_abstract", True)
 
         timeout = self.network.get("timeout_seconds", 30)
         max_pdf_size = self.network.get("max_pdf_size_mb", 20)
@@ -94,7 +86,7 @@ class PaperProcessor:
                 abstract_text = paper.abstract
 
         # 是否需要下载 PDF（截图、附件、LLM 总结都需要 PDF）
-        summarize = self.send.get("llm_summarize", False)
+        summarize = self.summarize
         need_pdf = screenshot_pdf or attach_pdf or summarize
 
         downloaded_pdf: Path | None = None
@@ -181,7 +173,7 @@ class PaperProcessor:
 
         Args:
             prepared: ``prepare`` 的产物。
-            options: 发送覆盖选项，值为 None 的字段跟随配置。
+            options: 本次发送的生效选项。
             index: 论文序号（0 表示无序号）。
 
         Returns:
@@ -189,8 +181,6 @@ class PaperProcessor:
         """
         paper = prepared.paper
         send_abstract = options.send_abstract
-        if send_abstract is None:
-            send_abstract = self.send.get("send_abstract", True)
         text_format = options.text_format
 
         artifacts = PaperArtifacts(
@@ -251,7 +241,7 @@ class PaperProcessor:
         screenshot_path: str = "",
         pdf_path: str = "",
         extra_message: str = "",
-        image_template: str | None = None,
+        image_template: str,
     ) -> tuple[list[MessageChain] | None, str]:
         """将整篇论文渲染为一张卡片图片（按图发送模式）。
 
@@ -259,7 +249,7 @@ class PaperProcessor:
         PDF 首页截图以 Base64 内嵌进卡片；PDF 附件仍单独发送。
 
         Args:
-            image_template: 覆盖卡片模板名，None 时跟随平台配置。
+            image_template: 本次使用的卡片模板名。
 
         Returns:
             (消息链列表, 卡片图片本地路径)；渲染失败时返回 (None, "")，
@@ -284,11 +274,10 @@ class PaperProcessor:
             screenshot_b64=screenshot_b64,
             extra_message=extra_message,
         )
-        template_name = image_template or self.default_template
         try:
             template_str = image_render.load_template(
                 self.template_dir,
-                template_name,
+                image_template,
             )
             rendered_path = await self.html_render(
                 template_str,
@@ -327,7 +316,7 @@ class PaperProcessor:
             A card or text with an optional abstract image.
         """
         chains: list[MessageChain] = []
-        send_abstract = self.send.get("send_abstract", True)
+        send_abstract = options.send_abstract
         send_as_image = options.send_as_image
         abstract_as_image = options.abstract_as_image and not send_as_image
         abstract_mode = self.llm.get("abstract_mode", "original")
