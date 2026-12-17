@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 245" fill="none">
+  <defs>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(36)">
+      <path stroke="#924839" stroke-opacity=".32" d="M0 0v5"/>
+    </pattern>
+    <pattern id="grid" width="13" height="13" patternUnits="userSpaceOnUse">
+      <path stroke="#ccc0ae" stroke-width=".6" d="M0 13V0h13"/>
+    </pattern>
+    <linearGradient id="page" x2=".8" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#faf4e7"/>
+    </linearGradient>
+    <linearGradient id="disk" x2=".3" y2="1">
+      <stop stop-color="#f58b6e"/><stop offset="1" stop-color="#bb3724"/>
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="210%">
+      <feDropShadow dx="2" dy="9" stdDeviation="7" flood-color="#5b3426" flood-opacity=".14"/>
+    </filter>
+    <path id="spark" d="M0-9Q0 0 8 0 0 0 0 9 0 0-8 0 0 0 0-9Z"/>
+  </defs>
+  <circle cx="213" cy="125" r="106" fill="#df8c66" opacity=".12"/>
+  <circle cx="213" cy="125" r="118" stroke="#c4775a" stroke-opacity=".45" stroke-dasharray="1 6" stroke-linecap="round"/>
+  <g transform="rotate(-17 215 137)" stroke="#a47662">
+    <ellipse cx="215" cy="137" rx="192" ry="47" stroke-opacity=".54"/>
+    <ellipse cx="215" cy="137" rx="211" ry="61" stroke-dasharray="4 7" opacity=".45"/>
+    <circle cx="54" cy="112" r="5" fill="#d05539" stroke="none"/>
+  </g>
+  <circle cx="301" cy="71" r="40" fill="url(#disk)"/>
+  <circle cx="301" cy="71" r="40" fill="url(#hatch)"/>
+  <g filter="url(#shadow)" stroke-linejoin="round" stroke-width="1.35" stroke="#423c37">
+    <g transform="rotate(-16 196 147)">
+      <rect x="124" y="57" width="123" height="151" rx="5" fill="#e2d6c4"/>
+      <rect x="131" y="63" width="110" height="138" fill="url(#hatch)" stroke="none"/>
+    </g>
+    <rect x="151" y="39" width="126" height="166" rx="5" transform="rotate(-5 214 122)" fill="#f6ebd7"/>
+    <g transform="rotate(9 231 128)">
+      <rect x="167" y="37" width="130" height="171" rx="5" fill="url(#page)"/>
+      <path d="M182 57h51m-51 9h74" stroke-width="4" stroke-linecap="round"/>
+      <path d="M181 78h78m-78 5h50" stroke="#ab9d8a" stroke-width="2"/>
+      <path d="M266 37h17v32l-8.5-7-8.5 7Z" fill="#cc4e36" stroke="#ac3f2c"/>
+      <rect x="182" y="94" width="99" height="64" fill="url(#grid)" stroke="none"/>
+      <path d="M183 94v64h100"/>
+      <path d="M184 149c12-4 14-28 26-23s18 19 31-5 18-24 39-12" stroke="#c64b32" stroke-width="2.7"/>
+      <path d="M184 146q20-42 44-16t52-6" stroke="#514944" stroke-dasharray="3 3"/>
+      <g fill="#cb4b33" stroke="#fff">
+        <circle cx="210" cy="126" r="4"/><circle cx="241" cy="121" r="4"/><circle cx="280" cy="109" r="4"/>
+      </g>
+      <path d="M182 173h98m-98 7h98m-98 7h58" stroke="#bcad98" stroke-width="2.4"/>
+    </g>
+  </g>
+  <path d="M38 186c22 63 379-58 359-107" stroke="#b4674d" stroke-width="1.4"/>
+  <circle cx="343" cy="142" r="7.5" fill="#ca4b31" stroke="#fff2dc" stroke-width="2"/>
+  <g fill="#bf5134" stroke="#bf5134"><use href="#spark" x="90" y="75"/><use href="#spark" x="367" y="176"/></g>
+  <g stroke="#90887c"><path d="M77 151h12m-6-6v12m251-49h12m-6-6v12M136 29h10m-5-5v10"/><circle cx="100" cy="112" r="3"/><circle cx="328" cy="194" r="3"/></g>
+</svg>
