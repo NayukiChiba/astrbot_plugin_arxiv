@@ -58,10 +58,10 @@ class ProcessedPaper:
 class PreparedPaper:
     """论文的平台无关处理产物，可跨会话复用。
 
-    由 ``_prepare_paper`` 生成：LLM 摘要翻译、PDF 下载、首页截图、
+    由 ``PaperProcessor.prepare`` 生成：LLM 摘要翻译、PDF 下载、首页截图、
     LLM 总结、摘要图片渲染、PDF 附件路径。这些操作（尤其 LLM 调用与
     PDF 下载）成本最高且与目标平台无关，多会话推送时只处理一次，
-    各会话再按需格式化（``_format_prepared``）。
+    各会话再按需格式化（``PaperProcessor.format_prepared``）。
     """
 
     paper: ArxivPaper
