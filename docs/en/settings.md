@@ -1,0 +1,38 @@
+# ArXiv plugin settings
+
+On AstrBot 4.23.0, open **ArXiv Paper Pusher** in the installed plugins list. Commands and scheduled delivery work without a plugin page. On 4.25.0 and 4.30.5, you can also use **arXiv 控制台 → 设置** to edit the same settings. Select a section from the index, enter one list item per line and select **保存配置** to save.
+
+![Console settings and section index](../images/settings.png)
+
+## Reading and sending papers
+
+In **论文库**, filter loaded papers by title, author, category or ID. **清理过期** removes expired records. Bulk deletion requires confirmation in the page.
+
+Under **获取与发送**, choose the latest papers, a keyword search or an arXiv ID. Select **获取论文**, choose a paper, enter the target chat and expand **本次发送选项** to override individual settings. **发送到会话** sends the paper and resets those overrides after a successful send.
+
+Use the moon or sun icon to switch themes. On narrow screens the paper details appear below the list.
+
+## Settings
+
+| Section | Scope |
+| --- | --- |
+| 论文获取 · Paper selection | Latest papers and scheduled pushes match any listed category and any listed keyword. Empty lists add no restriction. Keyword searches use the supplied query only. |
+| 定时推送 · Schedule | All destinations share the schedule, time zone and paper selection. Each chat has its own delivery history. Deduplication happens after fetching the requested number of papers. |
+| 发送内容 · Content | Select the abstract, AI summary, first page and PDF attachment. Search and latest commands only show metadata and an optional abstract. |
+| 消息展示与平台适配 · Presentation | Configure cards, templates, text formatting, abstract images and merged forwarding. |
+| AI 处理 · AI processing | Select translation and summary models and customize the summary prompt. The model can use a temporary first-page image even when sending that image is disabled. |
+| 网络与 PDF 处理 · Network and PDF | Set timeouts, mirrors, size limit and DPI. A PDF over the limit is skipped along with the attachment, screenshot and summary. |
+| 论文库存储 · Library | Choose how long to keep papers. Disabling storage and saving clears the library. Delivery history is kept separately. |
+
+## Use cards for QQ with one exception
+
+1. Under **消息展示与平台适配 → 全局默认**, turn off full-paper cards.
+2. Set **平台 · QQ 官方机器人 → 消息形式** to **整篇卡片**. This applies to both official QQ connections and webhooks. Cards require the AstrBot text-to-image service.
+3. Under **机器人实例覆盖**, add an instance, select any chat on that bot and choose **文本**. This applies to **all chats on that bot**. Leave the other fields on **继承上级** to inherit their values.
+4. Save and run `/arxiv status` in a target chat. Manual sends and resends can override individual fields without changing saved settings.
+
+Each field uses the first applicable value from the current send, bot instance, platform type and global defaults. Blank template names and forwarding nicknames inherit their parent values. A card includes the abstract when enabled and suppresses a separate abstract image. Only aiocqhttp supports merged forwarding, and its text messages always use plain text.
+
+## Upgrading
+
+On load, the plugin moves mirrors, timeout, PDF size and DPI into network settings. Abstract images, cards and templates move to presentation defaults. The summary switch moves to content, while model settings and prompts stay under AI processing. Existing instance forwarding choices remain explicit until you select inheritance.

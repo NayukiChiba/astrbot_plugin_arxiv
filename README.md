@@ -6,7 +6,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 - **论文搜索** — `/arxiv search <关键词> [数量]` 快速搜索论文，仅返回基本信息，不下载 PDF
 - **精确获取** — `/arxiv get <arxiv_id|url>` 通过 ID 或链接获取单篇论文完整内容（摘要、PDF 截图、LLM 总结）
-- **最新论文** — `/arxiv latest` 获取配置分类下的最新论文（含完整内容）
+- **最新论文** — `/arxiv latest` 获取配置分类下的最新论文（基本信息与可选摘要，不下载 PDF）
 - **定时推送** — 每日定时推送，自动去重已发送论文
 - **学科分类筛选** — 支持选择 arXiv 学科分类（cs.AI、cs.LG、math.CO 等）
 - **关键词标签** — 支持自定义关键词标签进行模糊匹配
@@ -30,7 +30,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 | `/arxiv search <关键词> [数量]` | 搜索 arXiv 论文（仅显示信息，数量可选，默认取配置值，最多 20） |
 | `/arxiv get <arxiv_id or url>` | 通过 arXiv ID 或链接获取单篇论文完整内容（含 PDF 截图/LLM 总结） |
 | `/arxiv latest` | 获取已配置分类的最新论文 |
-| `/arxiv categories` | 列出所有支持的学科分类 |
+| `/arxiv categories` | 列出常用学科分类 |
 | `/arxiv status` | 查看插件配置和状态 |
 | `/arxiv add_session` | 将当前会话添加为定时推送目标 |
 | `/arxiv remove_session` | 将当前会话从推送目标中移除 |
@@ -58,98 +58,58 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 - `https://arxiv.org` — arXiv 官方
 - `https://cn.arxiv.org` — 中科院镜像（国内推荐）
 
-可在 WebUI 的 `pdf_mirrors` 配置项中自定义镜像列表。下载失败时会在消息中显示跳过原因（超限/网络错误）。
+可在「网络与 PDF 处理」的 `pdf_mirrors` 配置项中自定义镜像列表。下载失败时会在消息中显示跳过原因（超限/网络错误）。
 
 ## 配置说明
 
-所有配置项都可以在 AstrBot WebUI 的插件管理面板中修改，分为六个分组（旧版配置启动时自动迁移到新结构）：
+在 AstrBot 插件管理面板或「ArXiv 控制台 → 设置」中修改同一份配置。升级后首次加载自动迁移旧值。查看[配置步骤与迁移说明](docs/zh/settings.md)或 [English guide](docs/en/settings.md)。
 
-### ArXiv 论文配置
+| 分组 | 配置项和默认值 |
+| --- | --- |
+| 论文获取 `arxiv_config` | 学科 `categories=["cs.AI"]`，关键词 `tags=[]`，获取篇数 `max_results=1` |
+| 定时推送 `push_config` | `push_time=09:00`，`push_timezone=Asia/Shanghai`，目标 `target_sessions=[]`，去重记录 `history_retention_days=30` |
+| 发送内容 `send_config` | 摘要 `send_abstract=true`，AI 总结 `llm_summarize=false`，首页截图 `screenshot_pdf=true`，附件 `attach_pdf=true` |
+| 消息展示与平台适配 `platform_config` | 全局默认 `default`、平台 `aiocqhttp` 和 `qqofficial`、实例列表 `instances` |
+| AI 处理 `llm_config` | 摘要 `abstract_mode=original`，可选 `llm_chinese`。翻译模型 `translate_provider_id`、总结模型 `summarize_provider_id` 和提示词 `llm_summary_prompt` 默认留空 |
+| 网络与 PDF 处理 `network_config` | `timeout_seconds=30`，`pdf_mirrors` 见上文，`max_pdf_size_mb=20`，`screenshot_dpi=150` |
+| 论文库存储 `storage_config` | `store_papers=true`，`paper_retention_days=7`。关闭并保存将清空论文库，不影响推送去重记录 |
 
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| categories | list | `["cs.AI"]` | arXiv 学科分类代码列表 |
-| tags | list | `[]` | 关键词标签（模糊匹配） |
-| max_results | int | `1` | 每次推送/搜索的默认最大论文数 |
-| pdf_mirrors | list | `["https://arxiv.org", "https://cn.arxiv.org"]` | PDF 下载镜像站列表，启动时自动测速选最快 |
-| timeout_seconds | int | `30` | HTTP 请求超时 (秒) |
+### 消息展示与平台适配
 
-### 定时推送
+**单次发送 > 机器人实例 > 平台类型 > 全局默认**，每个字段独立生效。实例通过会话 UMO 第一段识别，对该机器人全部会话有效。
 
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| push_time | string | `"09:00"` | 每日推送时间（HH:MM） |
-| push_timezone | string | `"Asia/Shanghai"` | 时区 |
-| target_sessions | list | `[]` | 目标 UMO 会话列表 |
-| history_retention_days | int | `30` | 定时推送去重记录保留天数 |
-
-### 发送内容
-
-对所有平台生效的内容开关。部分配置项仅在相关功能开启时显示（如摘要图片仅在发送摘要时显示、截图 DPI 仅在截图开启时显示）。按图发送（发送形式）在「平台适配」组配置。
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| send_abstract | bool | `true` | 是否发送摘要 |
-| abstract_as_image | bool | `true` | 摘要是否渲染为图片 |
-| attach_pdf | bool | `true` | 是否附带 PDF 文件 |
-| screenshot_pdf | bool | `true` | 是否截图 PDF 首页 |
-| screenshot_dpi | int | `150` | 截图 DPI（72~300） |
-| max_pdf_size_mb | int | `20` | PDF 最大体积限制 (MB) |
-
-### 平台适配
-
-按平台类型分别配置发送行为。「默认」对未单独配置的平台生效；QQ 官方机器人（qqofficial / qqofficial_webhook）共用同一配置块。
-
-| 平台配置块 | 配置项 | 类型 | 默认值 | 说明 |
-|------------|--------|------|--------|------|
-| （组级，跨平台） | send_as_image | bool | `false` | 按图发送：整篇论文渲染为一张卡片图片（依赖 t2i 文转图服务），对所有平台生效 |
-| （组级，跨平台） | image_template | string | `"default"` | 卡片模板文件名（不含 .html 后缀），见下方「自定义卡片模板」 |
-| default（其他平台） | text_format | string | `"plain"` | 文本格式：`plain` / `markdown`（需平台支持渲染） |
-| aiocqhttp（OneBot v11） | use_forward | bool | `false` | 是否使用合并转发（仅 aiocqhttp 支持） |
-| aiocqhttp | bot_name | string | `"ArXiv Bot"` | 合并转发中的机器人昵称（开启合并转发时显示） |
-| qqofficial（含 webhook） | text_format | string | `"markdown"` | QQ 官方机器人支持 Markdown 渲染 |
-
-**机器人实例单独适配**：在 `instances` 中添加条目，通过会话选择器选择目标机器人所在的任意会话（也可手动输入 UMO），即可对该会话所属的机器人实例单独覆盖文本格式与合并转发设置，优先级高于平台类型配置。
-
-发送时的强制规则（不受配置影响）：
-
-- **aiocqhttp 始终纯文本**，不提供文本格式设置（实例条目中的文本格式对 aiocqhttp 实例同样不生效）
-- **合并转发仅 aiocqhttp 支持**，其他平台始终逐条发送
-
-设置生效优先级：机器人实例条目 > 平台类型配置 > 默认配置。
-
-### 论文库存储
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| store_papers | bool | `true` | 是否保存已发送论文与 PDF 到论文库（WebUI 可查看）；关闭时启动自动清空 |
-| paper_retention_days | int | `7` | 论文库保留天数，过期记录与 PDF 自动清理（仅在开启存储时显示） |
-
-### LLM 赋能配置
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| abstract_mode | string | `英文（原文）` | `英文（原文）` 或 `中文（LLM 翻译）` |
-| llm_summarize | bool | `false` | 是否使用 LLM 总结论文 |
-| translate_provider_id | string | `""` | 摘要翻译 LLM 提供商（留空使用默认，可用小模型） |
-| summarize_provider_id | string | `""` | 论文总结 LLM 提供商（需多模态视觉模型，留空使用默认） |
-| llm_summary_prompt | text | `""` | 自定义 LLM 总结 prompt |
+- 全局默认使用纯文本 `text_format=plain`，整篇卡片 `send_as_image` 和单独摘要图片 `abstract_as_image` 默认关闭，`image_template=default`。
+- 平台和实例可指定 `display_mode`（`inherit`、`text`、`card`）、`abstract_display`（`inherit`、`text`、`image`）和模板名。空模板名继承上级。卡片模式下摘要直接并入卡片。
+- QQ 官方及 Webhook 共用 `qqofficial`，默认 Markdown。aiocqhttp 文本固定为纯文本，仅此平台可开启合并转发 `use_forward`，昵称 `bot_name` 默认为 `ArXiv Bot`。实例的 `forward_mode` 可选 `inherit`、`on` 或 `off`。
+- 总结优先使用 PDF 首页截图，截图生成失败时尝试提取文本。关闭「发送 PDF 首页截图」后，模型用图不会随消息发送或嵌入卡片。
 
 ## WebUI 控制台
 
-插件注册「ArXiv 控制台」页面，入口在 AstrBot Dashboard 侧边栏的扩展功能区（iframe 嵌入）。
+以下三个 AstrBot 版本使用同一份插件，安装时无需选择不同的包。
 
-**论文库** 标签页：
+| 已验证版本 | 插件页面 | 使用方式 |
+| --- | --- | --- |
+| 4.23.0 | 无内嵌插件页 | 在插件管理面板配置，使用指令和定时推送 |
+| 4.25.0 | 旧版页面接口（Quart） | 从插件页面进入 arXiv 控制台 |
+| 4.30.5 | 新版页面接口（FastAPI） | 从插件页面进入 arXiv 控制台，支持跟随宿主明暗主题 |
 
-- 展示所有已发送论文（发送时间倒序），包括标题、作者、分区、发送时间与目标会话数
+控制台右上角可手动切换明暗主题。下图使用演示数据。另见[手机深色模式](docs/images/mobile-dark.png)和[配置页](docs/images/settings.png)。
+
+![arXiv 控制台中的论文列表与详情](docs/images/library.png)
+
+**设置** 标签页提供七个配置分组，点击分组索引跳转，修改后点击「保存配置」。
+
+**论文库**
+
+- 按发送时间倒序展示论文，可按标题、作者、分类或 ID 筛选已加载的记录，超过 100 篇时点击「加载更多」
 - 支持展开摘要、下载已保存的 PDF、跳转 arXiv 详情页
-- 顶栏显示存储状态（保留天数、篇数、占用空间），「立即清理」按钮手动清理过期内容
+- 顶栏显示存储状态（保留天数、篇数、占用空间），「清理过期」按钮手动清理过期内容
 
-**获取与发送** 标签页：
+**获取与发送**
 
 - 三种获取模式：最新论文（按配置分类）、关键词搜索、按 ID / 链接
 - 选中论文后可预览纯文本 / Markdown / 卡片图片三种发送样式
-- 可指定目标会话 UMO（自动识别平台类型）、文本格式、按图发送与是否包含摘要，点击「发送到会话」执行完整发送流程（含 PDF 下载与论文库记录）
+- 填写目标会话 UMO，展开「本次发送选项」可覆盖文本格式、消息形式、模板、摘要、附件和截图，点击「发送到会话」执行发送流程
 - 「触发推送」按钮立即执行一次定时推送，便于测试
 
 论文库内容保存在插件数据目录 `data/plugin_data/astrbot_plugin_arxiv/papers/`，由 `store_papers` 与 `paper_retention_days` 配置控制。

@@ -308,7 +308,7 @@ def build_no_results_chain() -> MessageChain:
 
 def build_categories_chain() -> MessageChain:
     """构建可用 arXiv 学科分类列表消息。"""
-    lines = ["📚 可用的 arXiv 学科分类:\n"]
+    lines = ["📚 常用 arXiv 学科分类:\n"]
     current_prefix = ""
     for code, name in sorted(ARXIV_CATEGORIES.items()):
         prefix = code.split(".")[0] if "." in code else code.split("-")[0]
