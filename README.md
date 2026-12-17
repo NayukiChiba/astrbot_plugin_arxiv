@@ -6,6 +6,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 - **论文搜索** — `/arxiv search <关键词> [数量]` 快速搜索论文，仅返回基本信息，不下载 PDF
 - **精确获取** — `/arxiv get <arxiv_id|url>` 通过 ID 或链接获取单篇论文完整内容（摘要、PDF 截图、LLM 总结）
+- **自动获取链接** — 在群聊或私聊直接分享 arXiv 论文链接即可获取论文，默认开启，无需 @ 机器人
 - **最新论文** — `/arxiv latest` 获取配置分类下的最新论文（基本信息与可选摘要，不下载 PDF）
 - **定时推送** — 每日定时推送，自动去重已发送论文
 - **学科分类筛选** — 支持选择 arXiv 学科分类（cs.AI、cs.LG、math.CO 等）
@@ -39,6 +40,8 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 ## 使用示例
 
+直接发送 `看看这篇 https://arxiv.org/abs/1706.03762`，机器人会在当前会话回复。一次分享多个链接时按出现顺序获取，相同 ID 和版本只处理一次。自动回复沿用 `/arxiv get` 的设置，可能下载 PDF 或调用模型。可在「论文获取 → 自动获取 arXiv 链接」关闭。
+
 ```
 # 搜索论文（快速，不下载 PDF）
 /arxiv search diffusion model
@@ -66,7 +69,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 | 分组 | 配置项和默认值 |
 | --- | --- |
-| 论文获取 `arxiv_config` | 学科 `categories=["cs.AI"]`，关键词 `tags=[]`，获取篇数 `max_results=1` |
+| 论文获取 `arxiv_config` | 学科 `categories=["cs.AI"]`，关键词 `tags=[]`，获取篇数 `max_results=1`，自动获取链接 `auto_fetch_links=true` |
 | 定时推送 `push_config` | `push_time=09:00`，`push_timezone=Asia/Shanghai`，目标 `target_sessions=[]`，去重记录 `history_retention_days=30` |
 | 发送内容 `send_config` | 摘要 `send_abstract=true`，AI 总结 `llm_summarize=false`，首页截图 `screenshot_pdf=true`，附件 `attach_pdf=true` |
 | 消息展示与平台适配 `platform_config` | 全局默认 `default`、平台 `aiocqhttp` 和 `qqofficial`、实例列表 `instances` |

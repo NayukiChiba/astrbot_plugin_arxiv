@@ -4,6 +4,14 @@ On AstrBot 4.23.0, open **ArXiv Paper Pusher** in the installed plugins list. Co
 
 ![Console settings and section index](../images/settings.png)
 
+## Sharing paper links in chat
+
+**论文获取 → 自动获取 arXiv 链接** is on by default. Share a link such as `https://arxiv.org/abs/1706.03762` in a group or private chat where the plugin is enabled. The bot replies in the same chat. No command or mention is required, although some platforms only deliver group messages that mention the bot.
+
+- Abstract, PDF, HTML and source links support versions and legacy IDs. The bot processes links in order, fetching each distinct ID once per message. Sharing it again in a later message works.
+- Delivery, presentation and AI settings follow `/arxiv get`, including any PDF downloads and model calls. Category filters, keywords, result counts and scheduled targets do not apply.
+- Check the switch with `/arxiv status`. Turning it off and saving leaves `/arxiv get 1706.03762` available. A bare ID never triggers an automatic lookup.
+
 ## Reading and sending papers
 
 In **论文库**, filter loaded papers by title, author, category or ID. **清理过期** removes expired records. Bulk deletion requires confirmation in the page.
