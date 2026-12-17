@@ -7,30 +7,60 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="books" viewBox="0 0 24 24"><path d="M4 4v16M8 4v16M12 7v13M16 4l5 15"/></symbol>
+      <symbol id="find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+      <symbol id="plane" viewBox="0 0 24 24"><path d="M21 3 3 10l8 3 3 8 7-18Zm0 0L11 13"/></symbol>
+      <symbol id="sync" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/></symbol>
+      <symbol id="clean" viewBox="0 0 24 24"><path d="m13 10 7-7M9 9l6 6-3 6H3v-8l6-4Zm-2 8-1 4m10-1h5"/></symbol>
+      <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14a9 9 0 0 1-10.6-11A9.2 9.2 0 1 0 20.5 14Z"/></symbol>
+      <symbol id="sun" viewBox="0 0 24 24"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/><circle cx="12" cy="12" r="4.5"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+      <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+      <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    </svg>
     <header class="topbar">
-      <h1>📚 ArXiv 控制台</h1>
-      <span class="spacer"></span>
-      <button id="btn-trigger" class="btn warn" title="立即执行一次定时推送">触发推送</button>
+      <div class="bar-inner">
+        <h1>
+          <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="var(--accent)"/>
+            <path d="m7 12 10-5 12 6-10 5zM7 18l12 6 10-5M7 24l12 6 10-5" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>
+          <span>arXiv</span> 控制台
+        </h1>
+        <nav class="tabs" aria-label="主导航">
+          <button class="tab active" data-tab="library" aria-current="page"><svg><use href="#books"/></svg>论文库</button>
+          <button class="tab" data-tab="fetcher"><svg><use href="#find"/></svg>获取与发送</button>
+          <button class="tab" data-tab="settings"><svg><use href="#tune"/></svg>设置</button>
+        </nav>
+        <div class="bar-actions">
+          <button id="btn-theme" class="icon-btn" aria-label="切换明暗主题" title="切换明暗主题">
+            <svg><use href="#moon"/></svg><svg><use href="#sun"/></svg>
+          </button>
+          <button id="btn-trigger" class="btn primary" title="立即执行一次定时推送"><svg><use href="#plane"/></svg>触发推送</button>
+        </div>
+      </div>
     </header>
-
-    <nav class="tabs">
-      <button class="tab active" data-tab="library">论文库</button>
-      <button class="tab" data-tab="fetcher">获取与发送</button>
-      <button class="tab" data-tab="settings">设置</button>
-    </nav>
-
-    <!-- ── 论文库（左右分栏） ─────────────────── -->
+    <main>
     <section id="tab-library" class="tab-page">
       <div class="panel">
-        <div class="panel-row">
-          <span id="storage-info" class="muted">加载中…</span>
-          <span class="spacer"></span>
-          <button id="btn-delete-selected" class="btn warn hidden">删除选中</button>
-          <button id="btn-cleanup" class="btn">立即清理</button>
-          <button id="btn-reload-library" class="btn">刷新</button>
+        <div class="page-heading">
+          <div>
+            <h2>论文库 <span id="paper-count" class="count"></span></h2>
+            <p id="storage-info" class="muted" aria-live="polite">正在读取论文库…</p>
+          </div>
+          <div class="actions">
+            <button id="btn-delete-selected" class="btn warn hidden">删除选中</button>
+            <button id="btn-cleanup" class="btn" title="仅清理超过保留天数的论文"><svg><use href="#clean"/></svg>清理过期</button>
+            <button id="btn-reload-library" class="btn"><svg><use href="#sync"/></svg>刷新</button>
+          </div>
         </div>
-        <div id="library-empty" class="empty hidden">
-          暂无论文记录。论文通过定时推送或「获取与发送」手动发送后会出现在这里。
+        <div id="library-empty" class="empty-state hidden">
+          <img src="./papers.svg" alt="" class="illustration" />
+          <h3 id="empty-heading">论文库中还没有论文</h3>
+          <p id="empty-copy">手动发送或定时推送的论文会保存在这里。</p>
+          <button id="btn-start" class="btn primary"><span>获取论文</span><svg><use href="#arrow"/></svg></button>
         </div>
         <div id="delete-confirm" class="notice hidden" role="alert">
           <span id="delete-message"></span>
@@ -40,7 +70,7 @@
         <div id="library-split" class="split hidden">
           <!-- 左栏：论文列表 -->
           <div class="library-column">
-            <label class="filter">
+            <label class="filter"><svg><use href="#find"/></svg>
               <input id="filter-library" type="search" aria-label="筛选已加载论文" placeholder="筛选标题、作者、分类或 ID" />
             </label>
             <div id="library-list" class="fetch-list"></div>
@@ -87,8 +117,8 @@
             </div>
 
             <div class="detail-actions">
-              <button id="btn-detail-pdf" class="btn hidden">下载 PDF</button>
-              <a id="detail-arxiv-link" class="btn" href="#" target="_blank" rel="noopener">arXiv 页面</a>
+              <button id="btn-detail-pdf" class="btn hidden"><svg><use href="#download"/></svg>下载 PDF</button>
+              <a id="detail-arxiv-link" class="btn" href="#" target="_blank" rel="noopener">arXiv 原文 ↗</a>
             </div>
 
             <div class="send-form">
@@ -156,30 +186,37 @@
     <!-- ── 获取与发送（左右分栏） ────────────────── -->
     <section id="tab-fetcher" class="tab-page hidden">
       <div class="panel">
-        <div class="panel-row wrap">
-          <select id="fetch-mode" class="input">
-            <option value="latest">最新论文（按配置分类）</option>
+        <div class="page-heading">
+          <div><h2>获取与发送</h2><p id="selection-info" class="muted"></p></div>
+        </div>
+        <form id="fetch-form" class="search-bar">
+          <select id="fetch-mode" class="input" aria-label="获取方式">
+            <option value="latest">最新论文</option>
             <option value="search">关键词搜索</option>
             <option value="id">按 ID / 链接</option>
           </select>
           <input
             id="fetch-query"
             class="input grow"
-            placeholder="关键词或 arXiv ID / 链接（最新模式留空）"
+            aria-label="关键词或论文编号" placeholder="按已配置的分类和关键词获取" disabled
           />
-          <input id="fetch-count" class="input num" type="number" min="1" max="20" value="3" title="数量" />
-          <button id="btn-fetch" class="btn primary">获取论文</button>
-        </div>
-
-        <div class="split">
+          <input id="fetch-count" aria-label="获取篇数" class="input num" type="number" min="1" max="20" placeholder="默认" title="获取篇数（留空使用配置）" />
+          <button id="btn-fetch" type="submit" class="btn primary">获取论文</button>
+        </form>
+        <div class="split unselected" id="fetch-split">
           <!-- 左栏：论文列表 -->
           <div id="fetch-list" class="fetch-list">
-            <div class="empty">点击「获取论文」加载论文列表</div>
+            <div class="empty-state">
+              <img src="./papers.svg" alt="" class="illustration" />
+              <h3>查找感兴趣的论文</h3>
+              <p>获取订阅分类的最新论文，或切换到关键词和编号搜索。</p>
+            </div>
           </div>
 
           <!-- 右栏：预览 + 发送面板 -->
           <div id="preview-pane" class="preview hidden">
             <div id="preview-title" class="preview-title"></div>
+            <div id="preview-meta" class="detail-meta"></div>
             <div class="tabs small">
               <button class="ptab active" data-ptab="plain">纯文本</button>
               <button class="ptab" data-ptab="markdown">Markdown</button>
@@ -262,7 +299,7 @@
         <div class="page-heading">
           <div><h2>设置</h2><p class="muted">全局设置对所有机器人生效。可在「消息展示与平台适配」中单独覆盖。</p></div>
           <div class="actions">
-            <button id="btn-reload-config" class="btn">重新读取</button>
+            <button id="btn-reload-config" class="btn"><svg><use href="#sync"/></svg>重新读取</button>
             <button id="btn-save-config" class="btn primary" disabled>保存配置</button>
           </div>
         </div>
@@ -280,7 +317,9 @@
       </div>
     </section>
 
-    <div id="toast" class="toast hidden"></div>
+    </main>
+    <footer><span id="schedule-info"><svg><use href="#clock"/></svg><span id="schedule-text"></span></span><span class="foot-name">arXiv · AstrBot</span></footer>
+    <div id="toast" role="status" class="toast hidden"></div>
     <script type="module" src="./app.js"></script>
   </body>
 </html>
