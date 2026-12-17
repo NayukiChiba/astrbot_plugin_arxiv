@@ -83,27 +83,27 @@ function updateStorageInfo() {
 
 // 根据所选会话推断平台类型并展示该平台的生效设置
 function updateSessionPlatform() {
-  const session = $("send-session").value.trim();
-  const platformId = session.split(":")[0];
-  const platforms = state.overview?.platforms || [];
-  const hit = platforms.find((p) => p.id === platformId);
-  if (!session) {
-    $("session-platform").textContent = "";
-    return;
+  for (const prefix of ["send", "detail"]) {
+    const session = $(prefix + "-session").value.trim();
+    const platformId = session.split(":")[0];
+    const hit = state.overview?.platforms.find((p) => p.id === platformId);
+    const label = $(prefix === "send" ? "session-platform" : "detail-platform");
+    if (!hit) {
+      label.textContent = session ? "未找到已连接的机器人，发送时按实例或全局默认设置处理。" : "";
+      continue;
+    }
+    const eff = hit.effective;
+    const display = eff.send_as_image
+      ? "整篇卡片 · " + eff.image_template
+      : eff.text_format + (eff.abstract_as_image ? " · 摘要单独成图" : "");
+    label.textContent = [hit.name, display, eff.use_forward ? "合并转发" : "逐条发送"].join(" · ")
+      + "（下方选择仅覆盖本次发送）";
   }
-  if (!hit) {
-    $("session-platform").textContent = `平台实例: ${platformId}（未在已连接平台中找到，将按默认平台设置发送）`;
-    return;
-  }
-  const eff = hit.effective || {};
-  const parts = [
-    `平台类型: ${hit.name}`,
-    `格式 ${eff.text_format || "plain"}`,
-  ];
-  if (hit.name === "aiocqhttp") {
-    parts.push(eff.use_forward ? "合并转发" : "逐条发送");
-  }
-  $("session-platform").textContent = parts.join(" · ");
+}
+
+function optionalFlag(id) {
+  const value = $(id).value;
+  return value === "auto" ? undefined : value === "true";
 }
 
 // ── 论文库 ────────────────────────────────────────────
@@ -306,6 +306,10 @@ async function loadDetailPreview() {
   try {
     state.detailPreview = await bridge.apiPost("papers/preview", {
       arxiv_id: state.detailId,
+      session: $("detail-session").value.trim(),
+      send_abstract: optionalFlag("detail-send-abstract"),
+      screenshot_pdf: optionalFlag("detail-screenshot"),
+      image_template: $("detail-template").value.trim() || undefined,
       send_as_image: $("detail-preview-as-image").checked,
     });
     renderDetailPreview();
@@ -442,7 +446,7 @@ function renderPreview() {
     } else {
       $("preview-text").textContent = preview.image_error
         ? `卡片渲染失败: ${preview.image_error}`
-        : "勾选「按图发送」后点击「预览样式」生成卡片图片";
+        : "将消息形式设为「整篇卡片」后点击「预览样式」生成卡片图片";
       $("preview-text").classList.remove("hidden");
       $("preview-image-wrap").classList.add("hidden");
     }
@@ -463,12 +467,15 @@ async function loadPreview() {
   btn.disabled = true;
   btn.textContent = "渲染中…";
   try {
-    state.preview = await bridge.apiPost("preview", {
+    const preview = await bridge.apiPost("preview", {
       paper,
-      send_as_image: $("send-as-image").checked,
-      send_abstract: $("send-abstract").checked,
+      session: $("send-session").value.trim(),
+      send_as_image: state.previewTab === "image" || optionalFlag("send-as-image"),
+      send_abstract: optionalFlag("send-abstract"),
       image_template: $("send-template").value.trim() || undefined,
     });
+    if (paper !== currentPaper()) return;
+    state.preview = preview;
     renderPreview();
   } catch (e) {
     toast(`预览失败: ${e.message || e}`);
@@ -497,12 +504,15 @@ async function sendPaper() {
       paper,
       session,
       text_format: $("send-format").value,
-      send_as_image: $("send-as-image").checked,
-      send_abstract: $("send-abstract").checked,
-      attach_pdf: $("send-attach-pdf").checked,
-      screenshot_pdf: $("send-screenshot").checked,
+      send_as_image: optionalFlag("send-as-image"),
+      send_abstract: optionalFlag("send-abstract"),
+      attach_pdf: optionalFlag("send-attach-pdf"),
+      screenshot_pdf: optionalFlag("send-screenshot"),
       image_template: $("send-template").value.trim() || undefined,
     });
+    const form = $("send-session").closest(".send-form");
+    form.querySelectorAll("select").forEach((select) => select.value = "auto");
+    $("send-template").value = "";
     toast(`发送成功，共 ${res.chains} 条消息`);
     await loadOverview();
     await loadLibrary();
@@ -734,12 +744,15 @@ async function resendDetail() {
       arxiv_id: arxivId,
       session,
       text_format: $("detail-format").value,
-      send_as_image: $("detail-as-image").checked,
-      send_abstract: $("detail-send-abstract").checked,
-      attach_pdf: $("detail-attach-pdf").checked,
-      screenshot_pdf: $("detail-screenshot").checked,
+      send_as_image: optionalFlag("detail-as-image"),
+      send_abstract: optionalFlag("detail-send-abstract"),
+      attach_pdf: optionalFlag("detail-attach-pdf"),
+      screenshot_pdf: optionalFlag("detail-screenshot"),
       image_template: $("detail-template").value.trim() || undefined,
     });
+    const form = $("detail-session").closest(".send-form");
+    form.querySelectorAll("select").forEach((select) => select.value = "auto");
+    $("detail-template").value = "";
     toast(`重发成功，共 ${res.chains} 条消息`);
     await loadOverview();
     await loadLibrary();
@@ -818,6 +831,7 @@ function bindEvents() {
   $("btn-detail-preview").addEventListener("click", loadDetailPreview);
 
   $("send-session").addEventListener("input", updateSessionPlatform);
+  $("detail-session").addEventListener("input", updateSessionPlatform);
   $("btn-fetch").addEventListener("click", fetchPapers);
   $("btn-preview").addEventListener("click", loadPreview);
   $("btn-send").addEventListener("click", sendPaper);

@@ -84,38 +84,53 @@
                 重发到会话
                 <input id="detail-session" class="input" list="session-list" placeholder="aiocqhttp:GroupMessage:123456" />
               </label>
-              <div class="send-grid">
-                <label>
-                  文本格式
-                  <select id="detail-format" class="input">
-                    <option value="auto">auto（跟随平台配置）</option>
-                    <option value="plain">plain</option>
-                    <option value="markdown">markdown</option>
-                  </select>
-                </label>
-                <label>
-                  卡片模板
-                  <input id="detail-template" class="input" list="template-list" placeholder="default" />
-                </label>
-              </div>
-              <div class="send-grid">
-                <label class="check">
-                  <input id="detail-as-image" type="checkbox" />
-                  按图发送
-                </label>
-                <label class="check">
-                  <input id="detail-send-abstract" type="checkbox" checked />
-                  包含摘要
-                </label>
-                <label class="check">
-                  <input id="detail-attach-pdf" type="checkbox" checked />
-                  附带 PDF
-                </label>
-                <label class="check">
-                  <input id="detail-screenshot" type="checkbox" checked />
-                  截图首页
-                </label>
-              </div>
+              <div id="detail-platform" class="muted"></div>
+              <details class="overrides"><summary>本次发送选项</summary>
+                <div class="send-grid">
+                  <label>
+                    文本格式
+                    <select id="detail-format" class="input">
+                      <option value="auto">跟随平台</option>
+                      <option value="plain">纯文本</option>
+                      <option value="markdown">Markdown</option>
+                    </select>
+                  </label>
+                  <label>
+                    卡片模板
+                    <input id="detail-template" class="input" list="template-list" placeholder="留空跟随平台设置" />
+                  </label>
+                </div>
+                <div class="send-grid">
+                  <label>消息形式
+                    <select class="input" id="detail-as-image">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">整篇卡片</option>
+                      <option value="false">文本</option>
+                    </select>
+                  </label>
+                  <label>包含摘要
+                    <select class="input" id="detail-send-abstract">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                  <label>附带 PDF
+                    <select class="input" id="detail-attach-pdf">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                  <label>截图首页
+                    <select class="input" id="detail-screenshot">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
               <div class="panel-row">
                 <span class="spacer"></span>
                 <button id="btn-resend" class="btn primary">重发此论文</button>
@@ -170,42 +185,55 @@
                 <datalist id="session-list"></datalist>
               </label>
               <div id="session-platform" class="muted"></div>
+              <details class="overrides"><summary>本次发送选项</summary>
+                <div class="send-grid">
+                  <label>
+                    文本格式
+                    <select id="send-format" class="input">
+                      <option value="auto">跟随平台</option>
+                      <option value="plain">纯文本</option>
+                      <option value="markdown">Markdown</option>
+                    </select>
+                  </label>
+                  <label id="wrap-send-template">
+                    卡片模板
+                    <input id="send-template" class="input" list="template-list" placeholder="留空跟随平台设置" />
+                    <datalist id="template-list"></datalist>
+                  </label>
+                </div>
 
-              <div class="send-grid">
-                <label>
-                  文本格式
-                  <select id="send-format" class="input">
-                    <option value="auto">auto（跟随平台配置）</option>
-                    <option value="plain">plain</option>
-                    <option value="markdown">markdown</option>
-                  </select>
-                </label>
-                <label id="wrap-send-template">
-                  卡片模板
-                  <input id="send-template" class="input" list="template-list" placeholder="default" />
-                  <datalist id="template-list"></datalist>
-                </label>
-              </div>
+                <div class="send-grid">
+                  <label>消息形式
+                    <select class="input" id="send-as-image">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">整篇卡片</option>
+                      <option value="false">文本</option>
+                    </select>
+                  </label>
+                  <label>包含摘要
+                    <select class="input" id="send-abstract">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                  <label>附带 PDF
+                    <select class="input" id="send-attach-pdf">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                  <label>截图首页
+                    <select class="input" id="send-screenshot">
+                      <option value="auto">跟随配置</option>
+                      <option value="true">发送</option>
+                      <option value="false">不发送</option>
+                    </select>
+                  </label>
+                </div>
 
-              <div class="send-grid">
-                <label class="check">
-                  <input id="send-as-image" type="checkbox" />
-                  按图发送
-                </label>
-                <label class="check">
-                  <input id="send-abstract" type="checkbox" checked />
-                  包含摘要
-                </label>
-                <label class="check">
-                  <input id="send-attach-pdf" type="checkbox" checked />
-                  附带 PDF
-                </label>
-                <label class="check">
-                  <input id="send-screenshot" type="checkbox" checked />
-                  截图首页
-                </label>
-              </div>
-
+              </details>
               <div class="panel-row">
                 <button id="btn-preview" class="btn">预览样式</button>
                 <button id="btn-send" class="btn primary">发送到会话</button>
