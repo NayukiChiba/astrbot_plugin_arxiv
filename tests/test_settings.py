@@ -153,3 +153,29 @@ def test_migration_isolates_two_onebot_instances_after_reload(tmp_path):
         )
         instances[0]["bot_name"] = "Other"
         assert plugin._settings_for_session("two:GroupMessage:42")["bot_name"] == "Lab"
+
+
+def test_only_unmodified_builtin_card_is_upgraded(tmp_path, monkeypatch):
+    from hashlib import sha256
+
+    from .. import image_render
+
+    legacy = b"<main>original</main>"
+    monkeypatch.setattr(
+        image_render, "_LEGACY_DEFAULT_SHA256", sha256(legacy).hexdigest()
+    )
+    default = tmp_path / "default.html"
+    custom = tmp_path / "custom.html"
+    default.write_bytes(legacy)
+    custom.write_bytes(legacy)
+    image_render.install_builtin_templates(tmp_path)
+    assert (
+        default.read_bytes()
+        == (image_render.BUILTIN_TEMPLATE_DIR / "default.html").read_bytes()
+    )
+    assert custom.read_bytes() == legacy
+
+    customized = legacy + b"<!-- custom style -->"
+    default.write_bytes(customized)
+    image_render.install_builtin_templates(tmp_path)
+    assert default.read_bytes() == customized
