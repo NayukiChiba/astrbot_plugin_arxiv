@@ -1,26 +1,35 @@
-"""QQ command buttons and editable Markdown commands for the help menu."""
+"""QQ command buttons and editable Markdown commands for arXiv replies."""
 
 from urllib.parse import quote
 
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
-# Keep mutations out of the keyboard. All actions go through normal command
-# parsing and permission checks when the QQ client sends the resulting text.
-_ROWS = (
+HELP_ROWS = (
     (("search", "搜索论文"), ("get", "按 ID 获取")),
     (("latest", "最新论文"), ("categories", "学科分类"), ("status", "插件状态")),
+    (("add_session", "加入推送"), ("remove_session", "退出推送")),
 )
+NAVIGATION = ((("search", "搜索论文"), ("latest", "最新论文"), ("help", "主菜单")),)
 
 
-async def send_help(event: AstrMessageEvent) -> bool:
+async def send_menu(
+    event: AstrMessageEvent,
+    content: str,
+    actions: tuple[tuple[tuple[str, str], ...], ...],
+    *,
+    seq: int = 1,
+) -> bool:
     """Reply through the QQ SDK with an editable command menu.
 
     Args:
-        event: Incoming QQ Official help command.
+        event: Incoming QQ Official command.
+        content: Markdown body preceding the buttons.
+        actions: Rows of command arguments and labels.
+        seq: Unique reply number for this incoming message.
 
     Returns:
-        True if QQ accepted a menu, False to use the ordinary text help.
+        True if QQ accepted a menu, False to use the ordinary text reply.
     """
     from botpy.errors import ForbiddenError, ServerError
     from botpy.message import C2CMessage, GroupMessage
@@ -31,17 +40,15 @@ async def send_help(event: AstrMessageEvent) -> bool:
 
     prefix = event.get_extra("_consumed_wake_prefix", "/")
     base = f"{prefix}arxiv"
-    title = "## arXiv 论文助手"
-    instructions = f"搜索：{base} search 关键词\n获取：{base} get 论文 ID 或链接"
-    subscription = f"定时推送：加入 {base} add_session ｜ 退出 {base} remove_session"
     rows = []
     links = []
-    for row in _ROWS:
+    for row in actions:
         buttons = []
         tags = []
-        for name, label in row:
-            needs_input = name in ("search", "get")
-            command = f"{base} {name}" + (" " if needs_input else "")
+        for args, label in row:
+            name = args.split(" ", 1)[0]
+            needs_input = args in ("search", "get")
+            command = f"{base} {args}" + (" " if needs_input else "")
             buttons.append(
                 {
                     "id": f"arxiv_{name}",
@@ -54,7 +61,10 @@ async def send_help(event: AstrMessageEvent) -> bool:
                         "type": 2,
                         "permission": {"type": 2},
                         "data": command,
-                        "enter": not needs_input and isinstance(source, C2CMessage),
+                        # Require explicit confirmation for subscription changes.
+                        "enter": isinstance(source, C2CMessage)
+                        and not needs_input
+                        and name not in ("add_session", "remove_session"),
                         "unsupport_tips": f"请发送 {command.strip()}",
                     },
                 }
@@ -71,7 +81,8 @@ async def send_help(event: AstrMessageEvent) -> bool:
     try:
         response = await source.reply(
             msg_type=2,
-            markdown={"content": "\n".join([title, instructions, subscription])},
+            msg_seq=seq,
+            markdown={"content": content},
             keyboard={"content": {"rows": rows}},
         )
     except (ForbiddenError, ServerError):
@@ -79,12 +90,11 @@ async def send_help(event: AstrMessageEvent) -> bool:
         try:
             response = await source.reply(
                 msg_type=2,
-                markdown={
-                    "content": "\n".join([title, *links, instructions, subscription])
-                },
+                msg_seq=seq,
+                markdown={"content": "\n".join([content, *links])},
             )
         except (ForbiddenError, ServerError):
-            logger.warning("QQ declined inline commands. Falling back to text help.")
+            logger.warning("QQ declined inline commands. Falling back to text.")
             return False
 
     # qq-botpy can return None on timeout without raising an exception.

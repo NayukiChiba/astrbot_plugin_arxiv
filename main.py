@@ -935,20 +935,59 @@ class ArxivPlugin(Star):
 
         return chains, str(rendered_path)
 
+    async def _reply_with_results(
+        self, event: AstrMessageEvent, papers: list[arxiv_client.ArxivPaper]
+    ):
+        """Keep the result action paired with its paper, including image cards."""
+        settings = self._settings_for_event(event)
+        options = self._send_options(settings)
+        buttons = self._use_qq_buttons(event, settings)
+        forward = []
+        for index, paper in enumerate(papers, 1):
+            chains = await self._build_info_chains(paper, index, options)
+            first = chains[0].chain[0]
+            command = f"get {paper.arxiv_id}"
+            if not buttons:
+                if isinstance(first, Plain):
+                    first.text += f"\n\n💡 使用 /arxiv {command} 获取完整内容（含 PDF）"
+                if settings.get("use_forward"):
+                    forward.extend(chains)
+                else:
+                    for chain in chains:
+                        yield self._make_result(chain)
+                continue
+
+            is_card = isinstance(first, Image)
+            if is_card:
+                yield self._make_result(chains[0])
+            text = f"论文 {index} · {paper.arxiv_id}" if is_card else first.text
+            label = "获取 PDF" if self._send_cfg.get("attach_pdf", True) else "获取详情"
+            actions = (((command, label), ("search", "继续搜索"), ("help", "主菜单")),)
+            if not await qq_help.send_menu(event, text, actions, seq=index):
+                yield event.plain_result(f"{text}\n\n💡 /arxiv {command}").use_t2i(
+                    False
+                )
+            for chain in chains[1:]:
+                yield self._make_result(chain)
+
+        if forward:
+            message, files = formatter.build_forward_nodes(
+                forward, bot_name=settings.get("bot_name", "ArXiv Bot")
+            )
+            yield self._make_result(message)
+            for chain in files:
+                yield self._make_result(chain)
+
+    def _use_qq_buttons(self, event: AstrMessageEvent, settings: dict) -> bool:
+        return (
+            event.get_platform_name() in _QQ_OFFICIAL_PLATFORMS
+            and settings.get("text_format", "markdown") == "markdown"
+        )
+
     async def _build_info_chains(
-        self,
-        papers: list[arxiv_client.ArxivPaper],
-        *,
-        options: SendOptions,
+        self, paper: arxiv_client.ArxivPaper, index: int, options: SendOptions
     ) -> list[MessageChain]:
-        """为 search/latest 构建消息链列表，支持摘要渲染为图片和 LLM 翻译。
-
-        每条论文生成 1~2 条消息：
-        1. 基本信息（标题、作者、链接等）
-        2. 摘要图片（如果 abstract_as_image 开启）
-
-        按图发送模式下每篇论文渲染为一张卡片图片（元信息 + 摘要）。
-        """
+        """Build one result card or a text result with an optional abstract image."""
         chains: list[MessageChain] = []
         send_abstract = self._send_cfg.get("send_abstract", True)
         send_as_image = options.send_as_image
@@ -957,61 +996,51 @@ class ArxivPlugin(Star):
         translate_provider_id = self._llm_cfg.get("translate_provider_id", "")
         markdown = options.text_format == "markdown"
 
-        for i, paper in enumerate(papers, 1):
-            # 摘要处理（支持 LLM 翻译）
-            abstract_text = paper.abstract
-            if send_abstract and abstract_mode == "llm_chinese" and paper.abstract:
-                logger.info("[%s] 使用 LLM 翻译摘要...", paper.arxiv_id)
-                abstract_text = await llm_service.translate_abstract(
-                    self.context,
-                    paper.abstract,
-                    provider_id=translate_provider_id,
-                )
-
-            # 按图发送：元信息与摘要以一张卡片图片呈现
-            if send_as_image:
-                image_chains, _card_path = await self._build_image_paper_chains(
-                    paper,
-                    index=i,
-                    abstract_text=abstract_text if send_abstract else "",
-                    image_template=options.image_template,
-                )
-                if image_chains is not None:
-                    chains.extend(image_chains)
-                    continue
-                logger.warning(
-                    "[%s] 按图发送渲染失败，回退为文本模式。", paper.arxiv_id
-                )
-
-            # 基本信息（摘要是否内嵌取决于是否以图片形式发送）
-            show_in_text = send_abstract and not abstract_as_image
-            info_chain = MessageChain()
-            text = formatter.format_paper_text(
-                paper,
-                index=i,
-                show_abstract=show_in_text,
-                abstract_text=abstract_text,
-                markdown=markdown,
+        abstract_text = paper.abstract
+        if send_abstract and abstract_mode == "llm_chinese" and paper.abstract:
+            logger.info("[%s] 使用 LLM 翻译摘要...", paper.arxiv_id)
+            abstract_text = await llm_service.translate_abstract(
+                self.context,
+                paper.abstract,
+                provider_id=translate_provider_id,
             )
-            text += f"\n\n💡 使用 /arxiv get {paper.arxiv_id} 获取完整内容（含 PDF）"
-            info_chain.chain.append(Plain(text))
-            chains.append(info_chain)
 
-            # 摘要渲染为图片
-            if send_abstract and abstract_as_image and abstract_text:
-                img_name = f"abstract_{paper.arxiv_id.replace('/', '_')}.png"
-                img_path = self._temp_dir / img_name
-                rendered = text_render.render_abstract_image(abstract_text, img_path)
-                if rendered:
-                    img_chain = MessageChain()
-                    img_chain.chain.append(Image.fromFileSystem(str(rendered)))
-                    chains.append(img_chain)
-                else:
-                    # 渲染失败时回退为文本
-                    fallback_chain = MessageChain()
-                    heading = "### 📝 摘要\n\n" if markdown else "📝 摘要:\n"
-                    fallback_chain.chain.append(Plain(f"{heading}{abstract_text}"))
-                    chains.append(fallback_chain)
+        if send_as_image:
+            image_chains, _card_path = await self._build_image_paper_chains(
+                paper,
+                index=index,
+                abstract_text=abstract_text if send_abstract else "",
+                image_template=options.image_template,
+            )
+            if image_chains is not None:
+                return image_chains
+            logger.warning("[%s] 按图发送渲染失败，回退为文本模式。", paper.arxiv_id)
+
+        show_in_text = send_abstract and not abstract_as_image
+        info_chain = MessageChain()
+        text = formatter.format_paper_text(
+            paper,
+            index=index,
+            show_abstract=show_in_text,
+            abstract_text=abstract_text,
+            markdown=markdown,
+        )
+        info_chain.chain.append(Plain(text))
+        chains.append(info_chain)
+
+        if send_abstract and abstract_as_image and abstract_text:
+            img_name = f"abstract_{paper.arxiv_id.replace('/', '_')}.png"
+            img_path = self._temp_dir / img_name
+            rendered = text_render.render_abstract_image(abstract_text, img_path)
+            if rendered:
+                img_chain = MessageChain()
+                img_chain.chain.append(Image.fromFileSystem(str(rendered)))
+                chains.append(img_chain)
+            else:
+                fallback_chain = MessageChain()
+                heading = "### 📝 摘要\n\n" if markdown else "📝 摘要:\n"
+                fallback_chain.chain.append(Plain(f"{heading}{abstract_text}"))
+                chains.append(fallback_chain)
 
         return chains
 
@@ -1025,12 +1054,13 @@ class ArxivPlugin(Star):
     async def cmd_help(self, event: AstrMessageEvent):
         """显示帮助信息。"""
         official = event.get_platform_name() in _QQ_OFFICIAL_PLATFORMS
-        if (
-            official
-            and self._settings_for_event(event).get("text_format", "markdown")
-            == "markdown"
-        ):
-            if await qq_help.send_help(event):
+        if official and self._use_qq_buttons(event, self._settings_for_event(event)):
+            content = (
+                "## arXiv 论文助手\n"
+                "搜索时补充关键词，获取时补充论文 ID 或链接。\n"
+                "加入或退出推送前，请确认当前会话。"
+            )
+            if await qq_help.send_menu(event, content, qq_help.HELP_ROWS):
                 return
 
         lines = [
@@ -1103,22 +1133,8 @@ class ArxivPlugin(Star):
             return
 
         # search 只推信息，不走 PDF 流程
-        platform_cfg = self._settings_for_event(event)
-        chains = await self._build_info_chains(
-            papers, options=self._send_options(platform_cfg)
-        )
-
-        if platform_cfg.get("use_forward", False):
-            bot_name = platform_cfg.get("bot_name", "ArXiv Bot")
-            forwardMsg, fileChains = formatter.build_forward_nodes(
-                chains, bot_name=bot_name
-            )
-            yield self._make_result(forwardMsg)
-            for fileChain in fileChains:
-                yield self._make_result(fileChain)
-        else:
-            for chain in chains:
-                yield self._make_result(chain)
+        async for result in self._reply_with_results(event, papers):
+            yield result
         logger.info("搜索 '%s' 结果已发送。", query)
 
     @filter.event_message_type(
@@ -1255,28 +1271,17 @@ class ArxivPlugin(Star):
             return
 
         # latest 只展示论文信息，不下载 PDF（PDF 仅通过 /arxiv get 获取）
-        platform_cfg = self._settings_for_event(event)
-        chains = await self._build_info_chains(
-            papers, options=self._send_options(platform_cfg)
-        )
-
-        if platform_cfg.get("use_forward", False):
-            bot_name = platform_cfg.get("bot_name", "ArXiv Bot")
-            forwardMsg, fileChains = formatter.build_forward_nodes(
-                chains, bot_name=bot_name
-            )
-            yield self._make_result(forwardMsg)
-            for fileChain in fileChains:
-                yield self._make_result(fileChain)
-        else:
-            for chain in chains:
-                yield self._make_result(chain)
+        async for result in self._reply_with_results(event, papers):
+            yield result
         logger.info("latest 结果已发送。")
 
     @arxiv_group.command("categories")
     async def cmd_categories(self, event: AstrMessageEvent):
         """列出所有支持的 arXiv 学科分类。"""
         msg = formatter.build_categories_chain()
+        if self._use_qq_buttons(event, self._settings_for_event(event)):
+            if await qq_help.send_menu(event, msg.chain[0].text, qq_help.NAVIGATION):
+                return
         yield self._make_result(msg)
 
     @arxiv_group.command("status")
@@ -1314,7 +1319,11 @@ class ArxivPlugin(Star):
             f"🤖 LLM 总结: {'开启' if self._send_cfg.get('llm_summarize') else '关闭'}",
         ]
 
-        yield event.plain_result("\n".join(lines))
+        text = "\n".join(lines)
+        if self._use_qq_buttons(event, platform_cfg):
+            if await qq_help.send_menu(event, text, qq_help.NAVIGATION):
+                return
+        yield event.plain_result(text)
 
     @arxiv_group.command("add_session")
     async def cmd_add_session(self, event: AstrMessageEvent):
