@@ -25,6 +25,7 @@ from . import (
     image_render,
     llm_service,
     pdf_handler,
+    qq_help,
     text_render,
 )
 from .arxiv_client import extractArxivId
@@ -1023,6 +1024,15 @@ class ArxivPlugin(Star):
     @arxiv_group.command("help")
     async def cmd_help(self, event: AstrMessageEvent):
         """显示帮助信息。"""
+        official = event.get_platform_name() in _QQ_OFFICIAL_PLATFORMS
+        if (
+            official
+            and self._settings_for_event(event).get("text_format", "markdown")
+            == "markdown"
+        ):
+            if await qq_help.send_help(event):
+                return
+
         lines = [
             "📖 ArXiv 插件帮助",
             "在「论文获取」开启自动获取后，直接发送 arXiv 论文链接即可，无需 @。",
@@ -1037,7 +1047,11 @@ class ArxivPlugin(Star):
             "  /arxiv add_session — 将当前会话加入定时推送列表",
             "  /arxiv remove_session — 将当前会话移出推送列表",
         ]
-        yield event.plain_result("\n".join(lines))
+        help_result = event.plain_result("\n".join(lines))
+        if official:
+            help_result.use_t2i(False)
+            help_result.use_markdown_ = False
+        yield help_result
 
     @arxiv_group.command("search")
     async def cmd_search(
