@@ -17,12 +17,13 @@ from .arxiv_client import ArxivPaper
 class SendOptions:
     """一次发送的覆盖选项。
 
-    除 ``text_format`` 外，值为 ``None`` 的字段表示跟随插件配置；
-    WebUI 手动发送 / 重发时按字段覆盖，定时推送全部用默认值（跟随配置）。
+    Display fields are resolved per destination. Optional content switches
+    inherit the global settings unless overridden for a manual send.
     """
 
     text_format: str = "plain"
-    send_as_image: bool | None = None
+    send_as_image: bool = False
+    abstract_as_image: bool = False
     attach_pdf: bool | None = None
     screenshot_pdf: bool | None = None
     send_abstract: bool | None = None
@@ -69,5 +70,5 @@ class PreparedPaper:
     summary_text: str = ""
     screenshot_path: str = ""
     pdf_path_str: str = ""
-    abstract_image_path: str = ""
+    abstract_image_path: str | None = None
     pdf_skip_reason: str = ""
