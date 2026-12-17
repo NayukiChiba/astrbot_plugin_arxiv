@@ -140,7 +140,8 @@ class ArxivWebAPI:
                         "name": meta.name,
                         "effective": {
                             "send_as_image": eff.get("send_as_image", False),
-                            "image_template": eff.get("image_template", "default"),
+                            "image_template": eff.get("image_template")
+                            or image_render.DEFAULT_TEMPLATE_NAME,
                             "abstract_as_image": eff.get("abstract_as_image", False),
                             "text_format": eff.get("text_format", "plain"),
                             "use_forward": eff.get("use_forward", False),
@@ -172,7 +173,8 @@ class ArxivWebAPI:
                     "target_sessions": push_cfg.get("target_sessions", []),
                     "platform_config": plugin.config.get("platform_config", {}),
                     "send_as_image": defaults.get("send_as_image", False),
-                    "image_template": defaults.get("image_template", "default"),
+                    "image_template": defaults.get("image_template")
+                    or image_render.DEFAULT_TEMPLATE_NAME,
                     "send_abstract": send_cfg.get("send_abstract", True),
                     "attach_pdf": send_cfg.get("attach_pdf", True),
                     "screenshot_pdf": send_cfg.get("screenshot_pdf", True),
@@ -449,7 +451,7 @@ class ArxivWebAPI:
             shot = store.screenshot_path(arxiv_id)
             if shot and options.screenshot_pdf:
                 screenshot_b64 = base64.b64encode(shot.read_bytes()).decode("ascii")
-            template_name = options.image_template or "default"
+            template_name = options.image_template or image_render.DEFAULT_TEMPLATE_NAME
             try:
                 data = image_render.build_paper_template_data(
                     paper,
@@ -593,7 +595,7 @@ class ArxivWebAPI:
 
         # 按图发送预览：渲染卡片并返回 base64 图片
         if options.send_as_image:
-            template_name = options.image_template or "default"
+            template_name = options.image_template or image_render.DEFAULT_TEMPLATE_NAME
             try:
                 data = image_render.build_paper_template_data(
                     paper,
