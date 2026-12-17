@@ -8,10 +8,13 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
+from packaging.version import Version
+
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import File, Image, Plain
 from astrbot.api.star import Context, Star, StarTools
+from astrbot.core.config.default import VERSION
 from astrbot.core.message.message_event_result import MessageEventResult
 from astrbot.core.star.filter.command import GreedyStr
 
@@ -22,7 +25,6 @@ from . import (
     llm_service,
     pdf_handler,
     text_render,
-    web_api,
 )
 from .arxiv_client import extractArxivId
 from .history import SentHistory
@@ -106,8 +108,12 @@ class ArxivPlugin(Star):
         return self.config.get("llm_config", {})
 
     @property
+    def _network_cfg(self) -> dict:
+        return self.config.get("network_config", {})
+
+    @property
     def _platform_cfg(self) -> dict:
-        """获取平台适配配置（含跨平台的按图发送设置与各平台配置块）。"""
+        """Return presentation defaults and overrides."""
         return self.config.get("platform_config", {})
 
     @property
@@ -132,22 +138,30 @@ class ArxivPlugin(Star):
         Returns:
             合并后的平台设置字典，含 text_format、use_forward 等键。
         """
-        platform_cfg = self.config.get("platform_config", {})
+        platform_cfg = self._platform_cfg
         settings = dict(platform_cfg.get("default", {}))
         key = "qqofficial" if platform_name.startswith("qqofficial") else platform_name
-        settings.update(platform_cfg.get(key, {}))
-
-        # 实例级适配条目覆盖平台类型配置（取条目会话 UMO 首段匹配实例 ID）
+        layers = (
+            [platform_cfg.get(key, {})] if key in ("aiocqhttp", "qqofficial") else []
+        )
         for entry in platform_cfg.get("instances", []):
-            entry_session = entry.get("session", "")
-            if platform_id and entry_session.split(":", 1)[0] == platform_id:
-                settings.update(
-                    {
-                        k: v
-                        for k, v in entry.items()
-                        if k not in ("session", "__template_key")
-                    }
-                )
+            if platform_id and entry.get("session", "").split(":", 1)[0] == platform_id:
+                layers.append(entry)
+
+        for layer in layers:
+            for field in ("image_template", "bot_name"):
+                if layer.get(field):
+                    settings[field] = layer[field]
+            if layer.get("text_format") in ("plain", "markdown"):
+                settings["text_format"] = layer["text_format"]
+            if layer.get("display_mode") in ("text", "card"):
+                settings["send_as_image"] = layer["display_mode"] == "card"
+            if layer.get("abstract_display") in ("text", "image"):
+                settings["abstract_as_image"] = layer["abstract_display"] == "image"
+            if "use_forward" in layer:
+                settings["use_forward"] = layer["use_forward"]
+            if layer.get("forward_mode") in ("on", "off"):
+                settings["use_forward"] = layer["forward_mode"] == "on"
 
         if platform_name == "aiocqhttp":
             settings["text_format"] = "plain"
@@ -162,73 +176,85 @@ class ArxivPlugin(Star):
             event.unified_msg_origin.split(":", 1)[0],
         )
 
-    def _settings_for_session(self, session: str) -> dict:
-        """获取目标会话所属平台实例的生效发送设置。"""
-        return self._platform_settings(
-            self._resolve_platform_name(session),
-            session.split(":", 1)[0],
-        )
+    def _settings_for_session(self, session: str, text_format: str = "auto") -> dict:
+        """Resolve the instance and apply any permitted one-time text format."""
+        name = self._resolve_platform_name(session) if session else ""
+        settings = self._platform_settings(name, session.split(":", 1)[0])
+        if name != "aiocqhttp" and text_format in ("plain", "markdown"):
+            settings["text_format"] = text_format
+        return settings
+
+    def text_format_for_session(self, session: str, override: str = "auto") -> str:
+        """Resolve the text format for a destination.
+
+        Args:
+            session: Target UMO.
+            override: Optional single-send format, or auto to inherit.
+
+        Returns:
+            The effective format, always plain for aiocqhttp.
+        """
+        settings = self._settings_for_session(session, override)
+        return _normalize_text_format(settings.get("text_format", "plain"))
 
     # ── 配置迁移 ─────────────────────────────────────────────
 
     def _migrate_config(self) -> None:
-        """将 v1.2.x 及更早的旧配置键迁移到 v1.3.0 的分组结构。
+        """Move legacy values before initializing services.
 
-        AstrBot 启动时会用 schema 默认值补齐新配置组，因此旧键存在
-        即代表未迁移的旧配置，直接覆盖对应新键并删除旧键。迁移成功
-        后保存一次，后续启动不再触发（幂等）。
+        AstrBot removes unknown fields before loading the plugin. Hidden schema
+        fields with null defaults distinguish absent keys from explicit False.
         """
-        send_cfg = self.config.get("send_config", {})
-        if not isinstance(send_cfg, dict):
-            return
-
+        platform = self.config.setdefault("platform_config", {})
+        defaults = platform.setdefault("default", {})
+        send = self.config.setdefault("send_config", {})
+        network = self.config.setdefault("network_config", {})
         moved = False
-        # 平面迁移：定时推送与论文库存储配置组
-        for key, group in (
-            ("push_time", "push_config"),
-            ("push_timezone", "push_config"),
-            ("target_sessions", "push_config"),
-            ("history_retention_days", "push_config"),
-            ("store_papers", "storage_config"),
-            ("paper_retention_days", "storage_config"),
+        for source, target, keys in (
+            (self._arxiv_cfg, network, ("pdf_mirrors", "timeout_seconds")),
+            (send, network, ("screenshot_dpi", "max_pdf_size_mb")),
+            (self._llm_cfg, send, ("llm_summarize",)),
+            (platform, defaults, ("send_as_image", "image_template")),
+            (
+                send,
+                defaults,
+                ("send_as_image", "image_template", "abstract_as_image", "text_format"),
+            ),
+            (send, platform.setdefault("aiocqhttp", {}), ("use_forward", "bot_name")),
+            (
+                send,
+                self.config.setdefault("push_config", {}),
+                (
+                    "push_time",
+                    "push_timezone",
+                    "target_sessions",
+                    "history_retention_days",
+                ),
+            ),
+            (
+                send,
+                self.config.setdefault("storage_config", {}),
+                ("store_papers", "paper_retention_days"),
+            ),
         ):
-            if key in send_cfg:
-                self.config.setdefault(group, {})[key] = send_cfg.pop(key)
+            for key in keys:
+                value = source.pop(key, None)
+                if value is None or (key == "text_format" and value == "auto"):
+                    continue
+                target[key] = value
                 moved = True
 
-        # 合并转发仅 aiocqhttp 支持，迁入 aiocqhttp 平台配置块
-        for key in ("use_forward", "bot_name"):
-            if key in send_cfg:
-                platform_cfg = self.config.setdefault("platform_config", {})
-                platform_cfg.setdefault("aiocqhttp", {})[key] = send_cfg.pop(key)
+        for entry in platform.get("instances", []):
+            if not entry.get("__template_key"):
+                entry["__template_key"] = "instance"
+                moved = True
+            if "use_forward" in entry:
+                entry["forward_mode"] = "on" if entry.pop("use_forward") else "off"
                 moved = True
 
-        if "text_format" in send_cfg:
-            old_fmt = send_cfg.pop("text_format")
-            # 旧 auto 的效果与新结构默认值一致（QQ 官方 markdown、其他 plain），
-            # 无需迁移；显式的 plain/markdown 迁移为全局默认格式
-            if old_fmt in ("plain", "markdown"):
-                platform_cfg = self.config.setdefault("platform_config", {})
-                platform_cfg.setdefault("default", {})["text_format"] = old_fmt
-            moved = True
-
-        # 按图发送（发送形式）从发送内容组迁入平台适配组（v1.3.0 曾放在发送内容组）
-        for key in ("send_as_image", "image_template"):
-            if key in send_cfg:
-                self.config.setdefault("platform_config", {})[key] = send_cfg.pop(key)
-                moved = True
-
-        if not moved:
-            return
-
-        self.config["send_config"] = send_cfg
-        try:
+        if moved and hasattr(self.config, "save_config"):
             self.config.save_config()
-        except AttributeError:
-            pass  # 测试环境 config 为普通 dict，无 save_config
-        except Exception:
-            logger.exception("保存迁移后的插件配置失败。")
-        logger.info("已将旧版配置迁移到 v1.3.0 的分组结构。")
+            logger.info("Migrated arXiv plugin configuration.")
 
     # ── 生命周期 ──────────────────────────────────────────────
 
@@ -267,11 +293,14 @@ class ArxivPlugin(Star):
         if removed > 0:
             logger.info("已清理 %d 条过期的论文发送记录。", removed)
 
-        # 注册 WebUI 页面 API
-        web_api.register_web_routes(self)
+        # Earlier hosts have no plugin pages. Keep chat and scheduled delivery independent.
+        if Version(VERSION) >= Version("4.24.1"):
+            from .web_api import register_web_routes
+
+            register_web_routes(self)
 
         # 测速选择最优 PDF 镜像站
-        mirrors = self._arxiv_cfg.get("pdf_mirrors", ["https://arxiv.org"])
+        mirrors = self._network_cfg.get("pdf_mirrors", ["https://arxiv.org"])
         logger.info("正在测速 %d 个 PDF 镜像站...", len(mirrors))
         self._bestMirror = await pdf_handler.pickBestMirror(mirrors)
 
@@ -338,8 +367,8 @@ class ArxivPlugin(Star):
         """定时推送入口：获取最新论文并发送到所有目标会话。
 
         论文的平台无关产物（LLM 翻译/总结、PDF 下载、截图）只处理一次，
-        跨会话复用，避免多会话时重复调用 LLM 与重复下载 PDF；各会话仅按
-        其平台文本格式做格式化与投递。
+        跨会话复用，避免多会话时重复调用 LLM 与重复下载 PDF；各会话按
+        展示设置分别格式化并投递。
         """
         target_sessions: list[str] = self._push_cfg.get("target_sessions", [])
         if not target_sessions:
@@ -350,8 +379,8 @@ class ArxivPlugin(Star):
 
         categories = self._arxiv_cfg.get("categories", ["cs.AI"])
         tags = self._arxiv_cfg.get("tags", [])
-        max_results = self._arxiv_cfg.get("max_results", 5)
-        timeout = self._arxiv_cfg.get("timeout_seconds", 30)
+        max_results = self._arxiv_cfg.get("max_results", 1)
+        timeout = self._network_cfg.get("timeout_seconds", 30)
 
         try:
             papers = await arxiv_client.get_latest_papers(
@@ -383,14 +412,14 @@ class ArxivPlugin(Star):
             except Exception:
                 logger.exception("准备论文 %s 失败，跳过。", arxiv_id)
 
-        # 每个会话仅按其文本格式格式化并投递
+        # Apply presentation overrides only after shared preparation.
         for session in target_sessions:
             unsent = [
                 p for p in papers if not self._history.is_sent(session, p.arxiv_id)
             ]
             if not unsent:
                 continue
-            options = SendOptions(text_format=self.text_format_for_session(session))
+            options = self._send_options(self._settings_for_session(session))
             results: list[ProcessedPaper] = []
             for i, paper in enumerate(unsent, 1):
                 prepared = prepared_map.get(paper.arxiv_id)
@@ -441,8 +470,8 @@ class ArxivPlugin(Star):
             logger.info("ArXiv 推送至 %s：无新论文。", session)
             return
 
-        # 处理每篇论文（按目标平台配置决定文本格式）
-        options = SendOptions(text_format=self.text_format_for_session(session))
+        # Resolve the target presentation before processing.
+        options = self._send_options(self._settings_for_session(session))
         results = await self._process_papers(unsent_papers, options)
         await self._deliver_results(session, results)
 
@@ -534,28 +563,15 @@ class ArxivPlugin(Star):
             logger.debug("反查平台类型失败: %s", platform_id)
         return platform_id
 
-    def _text_format_for_event(self, event: AstrMessageEvent) -> str:
-        """根据事件所属平台实例的配置决定文本格式（plain 或 markdown）。"""
-        settings = self._settings_for_event(event)
-        return _normalize_text_format(settings.get("text_format", "plain"))
-
-    def text_format_for_session(self, session: str, override: str = "auto") -> str:
-        """解析指定会话应使用的文本格式。
-
-        Args:
-            session: 目标 UMO 会话。
-            override: WebUI 传入的覆盖值（plain / markdown）；
-                "auto" 表示跟随会话所属平台实例的配置。
-
-        Returns:
-            "plain" 或 "markdown"。aiocqhttp 会话始终为 plain。
-        """
-        if self._resolve_platform_name(session) == "aiocqhttp":
-            return "plain"
-        if override != "auto":
-            return _normalize_text_format(override)
-        settings = self._settings_for_session(session)
-        return _normalize_text_format(settings.get("text_format", "plain"))
+    @staticmethod
+    def _send_options(settings: dict) -> SendOptions:
+        """Resolve display options once for a target platform or instance."""
+        return SendOptions(
+            text_format=_normalize_text_format(settings.get("text_format", "plain")),
+            send_as_image=settings.get("send_as_image", False),
+            image_template=settings.get("image_template", "default"),
+            abstract_as_image=settings.get("abstract_as_image", False),
+        )
 
     def list_card_templates(self) -> list[str]:
         """列出可用的卡片模板名（用户目录与内置目录的并集）。"""
@@ -631,7 +647,7 @@ class ArxivPlugin(Star):
         paper: arxiv_client.ArxivPaper,
         options: SendOptions,
     ) -> PreparedPaper:
-        """准备论文的平台无关产物（LLM 翻译、PDF、截图、总结、摘要图片）。
+        """准备论文的平台无关产物（LLM 翻译、PDF、截图、总结）。
 
         这些操作（尤其 LLM 调用与 PDF 下载）成本最高且与目标平台无关，
         多会话推送时只执行一次，各会话再用 ``_format_prepared`` 按需格式化。
@@ -649,12 +665,9 @@ class ArxivPlugin(Star):
         screenshot_path = ""
         pdf_path_str = ""
         # 覆盖参数为 None 时跟随配置，否则使用调用方覆盖值（WebUI 测试用）
-        send_as_image = options.send_as_image
-        if send_as_image is None:
-            send_as_image = self._platform_cfg.get("send_as_image", False)
         attach_pdf = options.attach_pdf
         if attach_pdf is None:
-            attach_pdf = self._send_cfg.get("attach_pdf", False)
+            attach_pdf = self._send_cfg.get("attach_pdf", True)
         screenshot_pdf = options.screenshot_pdf
         if screenshot_pdf is None:
             screenshot_pdf = self._send_cfg.get("screenshot_pdf", True)
@@ -662,8 +675,8 @@ class ArxivPlugin(Star):
         if send_abstract is None:
             send_abstract = self._send_cfg.get("send_abstract", True)
 
-        timeout = self._arxiv_cfg.get("timeout_seconds", 30)
-        max_pdf_size = self._send_cfg.get("max_pdf_size_mb", 20)
+        timeout = self._network_cfg.get("timeout_seconds", 30)
+        max_pdf_size = self._network_cfg.get("max_pdf_size_mb", 20)
 
         # 摘要处理
         abstract_zh = ""
@@ -685,9 +698,8 @@ class ArxivPlugin(Star):
                 abstract_text = paper.abstract
 
         # 是否需要下载 PDF（截图、附件、LLM 总结都需要 PDF）
-        need_pdf = (
-            screenshot_pdf or attach_pdf or self._llm_cfg.get("llm_summarize", False)
-        )
+        summarize = self._send_cfg.get("llm_summarize", False)
+        need_pdf = screenshot_pdf or attach_pdf or summarize
 
         downloaded_pdf: Path | None = None
         pdf_skip_reason: str = ""
@@ -718,9 +730,9 @@ class ArxivPlugin(Star):
                 pdf_skip_reason = "⚠️ PDF 下载失败（网络超时或服务器错误），已跳过。"
 
         # PDF 首页截图（screenshot_pdf 或 LLM 总结开启时需要）
-        need_screenshot = screenshot_pdf or self._llm_cfg.get("llm_summarize", False)
+        need_screenshot = screenshot_pdf or summarize
         if downloaded_pdf and need_screenshot:
-            dpi = self._send_cfg.get("screenshot_dpi", 150)
+            dpi = self._network_cfg.get("screenshot_dpi", 150)
             screenshot = pdf_handler.screenshot_first_page(
                 downloaded_pdf,
                 self._temp_dir,
@@ -733,7 +745,7 @@ class ArxivPlugin(Star):
                 logger.warning("[%s] PDF 首页截图失败。", paper.arxiv_id)
 
         # LLM 总结（优先使用视觉模型 + PDF 截图）
-        if downloaded_pdf and self._llm_cfg.get("llm_summarize", False):
+        if downloaded_pdf and summarize:
             provider_id = self._llm_cfg.get("summarize_provider_id", "")
             custom_prompt = self._llm_cfg.get("llm_summary_prompt", "")
 
@@ -755,28 +767,6 @@ class ArxivPlugin(Star):
                         custom_prompt=custom_prompt,
                     )
 
-        # 摘要渲染为图片（或文本）。按图发送模式下摘要并入卡片，跳过 PIL 渲染。
-        abstract_image_path = ""
-        use_abstract_image = (
-            self._send_cfg.get("abstract_as_image", True) and not send_as_image
-        )
-
-        if send_abstract and abstract_text and use_abstract_image:
-            logger.info("[%s] 渲染摘要为图片...", paper.arxiv_id)
-            img_name = f"abstract_{paper.arxiv_id.replace('/', '_')}.png"
-            img_path = self._temp_dir / img_name
-            rendered = text_render.render_abstract_image(
-                abstract_text,
-                img_path,
-            )
-            if rendered:
-                abstract_image_path = str(rendered)
-                logger.info("[%s] 摘要图片渲染成功: %s", paper.arxiv_id, rendered)
-            else:
-                logger.warning(
-                    "[%s] 摘要图片渲染失败，将以文本形式发送。", paper.arxiv_id
-                )
-
         # PDF 附件
         if downloaded_pdf and attach_pdf:
             pdf_path_str = str(downloaded_pdf)
@@ -786,9 +776,8 @@ class ArxivPlugin(Star):
             abstract_text=abstract_text,
             abstract_zh=abstract_zh,
             summary_text=summary_text,
-            screenshot_path=screenshot_path,
+            screenshot_path=screenshot_path if screenshot_pdf else "",
             pdf_path_str=pdf_path_str,
-            abstract_image_path=abstract_image_path,
             pdf_skip_reason=pdf_skip_reason,
         )
 
@@ -801,9 +790,6 @@ class ArxivPlugin(Star):
     ) -> ProcessedPaper:
         """把平台无关产物格式化为消息链（按图或文本），返回处理结果。
 
-        仅文本格式（plain / markdown）随平台变化；按图渲染与产物复用
-        ``_prepare_paper`` 的结果。
-
         Args:
             prepared: ``_prepare_paper`` 的产物。
             options: 发送覆盖选项，值为 None 的字段跟随配置。
@@ -813,9 +799,6 @@ class ArxivPlugin(Star):
             处理结果（消息链 + 产物）。
         """
         paper = prepared.paper
-        send_as_image = options.send_as_image
-        if send_as_image is None:
-            send_as_image = self._platform_cfg.get("send_as_image", False)
         send_abstract = options.send_abstract
         if send_abstract is None:
             send_abstract = self._send_cfg.get("send_abstract", True)
@@ -828,7 +811,7 @@ class ArxivPlugin(Star):
         )
 
         # 按图发送：整篇论文渲染为一张卡片图片
-        if send_as_image:
+        if options.send_as_image:
             image_chains, card_path = await self._build_image_paper_chains(
                 paper,
                 index=index,
@@ -844,6 +827,17 @@ class ArxivPlugin(Star):
                 return ProcessedPaper(paper, image_chains, artifacts)
             logger.warning("[%s] 按图发送渲染失败，回退为文本模式。", paper.arxiv_id)
 
+        # Render only for text targets that request a separate abstract image.
+        abstract_image = ""
+        if send_abstract and prepared.abstract_text and options.abstract_as_image:
+            if prepared.abstract_image_path is None:
+                name = f"abstract_{paper.arxiv_id.replace('/', '_')}.png"
+                rendered = text_render.render_abstract_image(
+                    prepared.abstract_text, self._temp_dir / name
+                )
+                prepared.abstract_image_path = str(rendered) if rendered else ""
+            abstract_image = prepared.abstract_image_path
+
         chains = formatter.build_paper_chains(
             paper,
             index=index,
@@ -852,7 +846,7 @@ class ArxivPlugin(Star):
             summary_text=prepared.summary_text,
             screenshot_path=prepared.screenshot_path,
             pdf_path=prepared.pdf_path_str,
-            abstract_image_path=prepared.abstract_image_path,
+            abstract_image_path=abstract_image,
             extra_message=prepared.pdf_skip_reason,
             markdown=text_format == "markdown",
         )
@@ -901,7 +895,7 @@ class ArxivPlugin(Star):
             screenshot_b64=screenshot_b64,
             extra_message=extra_message,
         )
-        template_name = image_template or self._platform_cfg.get(
+        template_name = image_template or self._platform_cfg.get("default", {}).get(
             "image_template", "default"
         )
         try:
@@ -936,7 +930,7 @@ class ArxivPlugin(Star):
         self,
         papers: list[arxiv_client.ArxivPaper],
         *,
-        text_format: str = "plain",
+        options: SendOptions,
     ) -> list[MessageChain]:
         """为 search/latest 构建消息链列表，支持摘要渲染为图片和 LLM 翻译。
 
@@ -948,13 +942,11 @@ class ArxivPlugin(Star):
         """
         chains: list[MessageChain] = []
         send_abstract = self._send_cfg.get("send_abstract", True)
-        send_as_image = self._platform_cfg.get("send_as_image", False)
-        abstract_as_image = (
-            self._send_cfg.get("abstract_as_image", True) and not send_as_image
-        )
+        send_as_image = options.send_as_image
+        abstract_as_image = options.abstract_as_image and not send_as_image
         abstract_mode = self._llm_cfg.get("abstract_mode", "original")
         translate_provider_id = self._llm_cfg.get("translate_provider_id", "")
-        markdown = text_format == "markdown"
+        markdown = options.text_format == "markdown"
 
         for i, paper in enumerate(papers, 1):
             # 摘要处理（支持 LLM 翻译）
@@ -973,6 +965,7 @@ class ArxivPlugin(Star):
                     paper,
                     index=i,
                     abstract_text=abstract_text if send_abstract else "",
+                    image_template=options.image_template,
                 )
                 if image_chains is not None:
                     chains.extend(image_chains)
@@ -1030,7 +1023,7 @@ class ArxivPlugin(Star):
             "  /arxiv search <关键词> [数量] — 搜索论文（仅显示摘要信息，数量默认取配置值）",
             "  /arxiv get <arxiv_id|url> — 获取指定论文完整内容（含 PDF/截图），支持 ID 或链接",
             "  /arxiv latest — 获取最新论文（按配置的分类）",
-            "  /arxiv categories — 列出所有支持的学科分类",
+            "  /arxiv categories — 列出常用学科分类",
             "  /arxiv status — 查看插件当前配置和状态",
             "  /arxiv add_session — 将当前会话加入定时推送列表",
             "  /arxiv remove_session — 将当前会话移出推送列表",
@@ -1052,7 +1045,7 @@ class ArxivPlugin(Star):
         query = query.strip()
 
         # 从末尾解析可选的结果数量参数，如 "attention mechanism 3"
-        default_max = self._arxiv_cfg.get("max_results", 5)
+        default_max = self._arxiv_cfg.get("max_results", 1)
         max_results = default_max
         parts = query.rsplit(maxsplit=1)
         if len(parts) == 2 and parts[-1].isdigit():
@@ -1063,7 +1056,7 @@ class ArxivPlugin(Star):
 
         logger.info("收到搜索请求: '%s'，数量: %d", query, max_results)
 
-        timeout = self._arxiv_cfg.get("timeout_seconds", 30)
+        timeout = self._network_cfg.get("timeout_seconds", 30)
 
         try:
             papers = await arxiv_client.search_papers(
@@ -1087,12 +1080,11 @@ class ArxivPlugin(Star):
             return
 
         # search 只推信息，不走 PDF 流程
+        platform_cfg = self._settings_for_event(event)
         chains = await self._build_info_chains(
-            papers,
-            text_format=self._text_format_for_event(event),
+            papers, options=self._send_options(platform_cfg)
         )
 
-        platform_cfg = self._settings_for_event(event)
         if platform_cfg.get("use_forward", False):
             bot_name = platform_cfg.get("bot_name", "ArXiv Bot")
             forwardMsg, fileChains = formatter.build_forward_nodes(
@@ -1127,7 +1119,7 @@ class ArxivPlugin(Star):
         # 从用户输入中提取 arXiv ID（支持直接 ID 和 URL 两种形式）
         arxiv_id = extractArxivId(arxiv_id)
         logger.info("收到 get 请求: '%s'", arxiv_id)
-        timeout = self._arxiv_cfg.get("timeout_seconds", 30)
+        timeout = self._network_cfg.get("timeout_seconds", 30)
 
         yield event.plain_result(f"🔍 开始获取 {arxiv_id}，请稍候...")
 
@@ -1150,14 +1142,14 @@ class ArxivPlugin(Star):
 
         logger.info("获取论文成功: %s", paper.title)
 
-        options = SendOptions(text_format=self._text_format_for_event(event))
+        platform_cfg = self._settings_for_event(event)
+        options = self._send_options(platform_cfg)
         results = await self._process_papers([paper], options)
         chains = [chain for r in results for chain in r.chains]
         if not chains:
             yield event.plain_result("📭 处理论文时出错。")
             return
 
-        platform_cfg = self._settings_for_event(event)
         if platform_cfg.get("use_forward", False):
             bot_name = platform_cfg.get("bot_name", "ArXiv Bot")
             forwardMsg, fileChains = formatter.build_forward_nodes(
@@ -1176,8 +1168,8 @@ class ArxivPlugin(Star):
         """手动获取最新论文。用法: /arxiv latest"""
         categories = self._arxiv_cfg.get("categories", ["cs.AI"])
         tags = self._arxiv_cfg.get("tags", [])
-        max_results = self._arxiv_cfg.get("max_results", 5)
-        timeout = self._arxiv_cfg.get("timeout_seconds", 30)
+        max_results = self._arxiv_cfg.get("max_results", 1)
+        timeout = self._network_cfg.get("timeout_seconds", 30)
 
         logger.info("收到 latest 请求，分类: %s", categories)
 
@@ -1204,12 +1196,11 @@ class ArxivPlugin(Star):
             return
 
         # latest 只展示论文信息，不下载 PDF（PDF 仅通过 /arxiv get 获取）
+        platform_cfg = self._settings_for_event(event)
         chains = await self._build_info_chains(
-            papers,
-            text_format=self._text_format_for_event(event),
+            papers, options=self._send_options(platform_cfg)
         )
 
-        platform_cfg = self._settings_for_event(event)
         if platform_cfg.get("use_forward", False):
             bot_name = platform_cfg.get("bot_name", "ArXiv Bot")
             forwardMsg, fileChains = formatter.build_forward_nodes(
@@ -1240,11 +1231,11 @@ class ArxivPlugin(Star):
         platform_cfg = self._settings_for_event(event)
         use_forward = platform_cfg.get("use_forward", False)
         abstract_mode = self._llm_cfg.get("abstract_mode", "original")
-        max_results = self._arxiv_cfg.get("max_results", 5)
+        max_results = self._arxiv_cfg.get("max_results", 1)
 
         mode_display = "合并转发" if use_forward else "逐条发送"
         abstract_display = "原文" if abstract_mode == "original" else "LLM 中文翻译"
-        text_format_display = self._text_format_for_event(event)
+        text_format_display = platform_cfg.get("text_format", "plain")
 
         lines = [
             "📊 ArXiv 插件状态",
@@ -1256,11 +1247,11 @@ class ArxivPlugin(Star):
             f"🎯 目标会话: {len(targets)} 个",
             f"📨 发送模式: {mode_display}（当前平台）",
             f"🔤 文本格式: {text_format_display}（当前平台）",
-            f"🌅 按图发送: {'开启' if self._platform_cfg.get('send_as_image') else '关闭'}",
+            f"🌅 按图发送: {'开启' if platform_cfg.get('send_as_image') else '关闭'}",
             f"📝 摘要模式: {abstract_display}",
             f"🖼️ PDF 截图: {'开启' if self._send_cfg.get('screenshot_pdf') else '关闭'}",
             f"📎 附带 PDF: {'开启' if self._send_cfg.get('attach_pdf') else '关闭'}",
-            f"🤖 LLM 总结: {'开启' if self._llm_cfg.get('llm_summarize') else '关闭'}",
+            f"🤖 LLM 总结: {'开启' if self._send_cfg.get('llm_summarize') else '关闭'}",
         ]
 
         yield event.plain_result("\n".join(lines))

@@ -4,7 +4,9 @@ __pycache__/
 *$py.class
 
 # Tests
-tests/
+tests/*
+!tests/__init__.py
+!tests/test_settings.py
 
 # 本地数据目录（运行测试时 astrbot 核心会按当前工作目录生成）
 data/

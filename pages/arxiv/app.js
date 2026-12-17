@@ -4,7 +4,13 @@
  * 后端 Web API 通信，端点映射为 /api/plug/astrbot_plugin_arxiv/<endpoint>。
  */
 
-const bridge = window.AstrBotPluginPage;
+const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
+const root = document.documentElement;
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+root.dataset.theme ||= systemTheme.matches ? "dark" : "light";
+$("btn-theme").onclick = () => {
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+};
 
 const state = {
   overview: null,
@@ -48,7 +54,7 @@ function fmtTime(ts) {
 function escapeHtml(text) {
   const div = document.createElement("div");
   div.textContent = text ?? "";
-  return div.innerHTML;
+  return div.innerHTML.replaceAll('"', "&quot;");
 }
 
 // ── 概览 ──────────────────────────────────────────────
@@ -68,6 +74,15 @@ async function loadOverview() {
     .map((t) => `<option value="${escapeHtml(t)}"></option>`)
     .join("");
 
+  const sessions = cfg.target_sessions?.length || 0;
+  $("schedule-text").textContent = sessions
+    ? `每天 ${cfg.push_time}（${cfg.push_timezone}）推送至 ${sessions} 个会话`
+    : "尚未设置定时推送目标";
+  $("selection-info").textContent = [
+    (cfg.categories || []).join(" · ") || "全部分类",
+    (cfg.tags || []).join(" · "),
+    `默认获取 ${cfg.max_results} 篇`,
+  ].filter(Boolean).join("  /  ");
   updateStorageInfo();
   updateSessionPlatform();
 }
@@ -75,45 +90,55 @@ async function loadOverview() {
 function updateStorageInfo() {
   const storage = state.overview?.storage;
   if (!storage) return;
+  $("storage-info").classList.toggle("off", !storage.enabled);
+  $("paper-count").textContent = storage.enabled ? storage.count : "";
   $("storage-info").textContent = storage.enabled
-    ? `存储已开启 · 保留 ${storage.retention_days} 天 · 共 ${storage.count} 篇 · ${fmtSize(storage.total_size_bytes)}`
-    : "存储已关闭（在插件配置中开启 store_papers 后，发送的论文与 PDF 才会保存到这里）";
+    ? `存储已开启　·　保留 ${storage.retention_days} 天　·　已用 ${fmtSize(storage.total_size_bytes)}`
+    : "存储已关闭";
+  $("empty-heading").textContent = storage.enabled ? "论文库中还没有论文" : "论文库存储已关闭";
+  $("empty-copy").textContent = storage.enabled
+    ? "手动发送或定时推送的论文会保存在这里。"
+    : "在设置中开启存储，保存发送过的论文和 PDF。";
+  $("btn-start").querySelector("span").textContent = storage.enabled ? "获取论文" : "前往设置";
+  $("btn-cleanup").disabled = !storage.enabled || !storage.count;
 }
 
 // 根据所选会话推断平台类型并展示该平台的生效设置
 function updateSessionPlatform() {
-  const session = $("send-session").value.trim();
-  const platformId = session.split(":")[0];
-  const platforms = state.overview?.platforms || [];
-  const hit = platforms.find((p) => p.id === platformId);
-  if (!session) {
-    $("session-platform").textContent = "";
-    return;
+  for (const prefix of ["send", "detail"]) {
+    const session = $(prefix + "-session").value.trim();
+    const platformId = session.split(":")[0];
+    const hit = state.overview?.platforms.find((p) => p.id === platformId);
+    const label = $(prefix === "send" ? "session-platform" : "detail-platform");
+    if (!hit) {
+      label.textContent = session ? "未找到已连接的机器人，发送时按实例或全局默认设置处理。" : "";
+      continue;
+    }
+    const eff = hit.effective;
+    const display = eff.send_as_image
+      ? "整篇卡片 · " + eff.image_template
+      : eff.text_format + (eff.abstract_as_image ? " · 摘要单独成图" : "");
+    label.textContent = [hit.name, display, eff.use_forward ? "合并转发" : "逐条发送"].join(" · ")
+      + "（下方选择仅覆盖本次发送）";
   }
-  if (!hit) {
-    $("session-platform").textContent = `平台实例: ${platformId}（未在已连接平台中找到，将按默认平台设置发送）`;
-    return;
-  }
-  const eff = hit.effective || {};
-  const parts = [
-    `平台类型: ${hit.name}`,
-    `格式 ${eff.text_format || "plain"}`,
-  ];
-  if (hit.name === "aiocqhttp") {
-    parts.push(eff.use_forward ? "合并转发" : "逐条发送");
-  }
-  $("session-platform").textContent = parts.join(" · ");
+}
+
+function optionalFlag(id) {
+  const value = $(id).value;
+  return value === "auto" ? undefined : value === "true";
 }
 
 // ── 论文库 ────────────────────────────────────────────
 
 const libraryState = { selected: new Set(), items: [], currentIndex: -1 };
 
-async function loadLibrary() {
-  const res = await bridge.apiGet("papers", { limit: 100 });
-  const items = res.items || [];
+async function loadLibrary(append = false) {
+  const offset = append ? libraryState.items.length : 0;
+  const res = await bridge.apiGet("papers", { limit: 100, offset });
+  const items = append ? libraryState.items.concat(res.items) : res.items || [];
   libraryState.items = items;
-  libraryState.selected.clear();
+  $("btn-more").classList.toggle("hidden", items.length >= (res.total ?? items.length));
+  if (!append) libraryState.selected.clear();
   updateDeleteButton();
 
   const empty = $("library-empty");
@@ -128,22 +153,38 @@ async function loadLibrary() {
   }
   empty.classList.add("hidden");
   split.classList.remove("hidden");
-  renderLibraryList();
-  // 保持选中刷新前查看的论文，否则默认选中第一篇
-  const idx = items.findIndex((p) => p.arxiv_id === state.detailId);
-  await selectLibraryPaper(idx >= 0 ? idx : 0);
+  await filterLibrary();
+}
+
+async function filterLibrary() {
+  const query = $("filter-library").value.trim().toLowerCase();
+  libraryState.matches = libraryState.items.map((p) =>
+    [p.title, p.arxiv_id, ...(p.authors || []), ...(p.categories || [])]
+      .join(" ").toLowerCase().includes(query)
+  );
+  const first = libraryState.matches.indexOf(true);
+  $("no-match").classList.toggle("hidden", first >= 0);
+  if (first < 0) {
+    $("library-detail").classList.add("hidden");
+    libraryState.currentIndex = -1;
+    renderLibraryList();
+    return;
+  }
+  const index = libraryState.items.findIndex((p) => p.arxiv_id === state.detailId);
+  await selectLibraryPaper(libraryState.matches[index] ? index : first);
 }
 
 function renderLibraryList() {
   $("library-list").innerHTML = libraryState.items
     .map((p, i) => {
+      if (!libraryState.matches[i]) return "";
       const cat = escapeHtml((p.categories || [])[0] || "");
       const checked = libraryState.selected.has(p.arxiv_id) ? "checked" : "";
       return `
       <div class="fetch-item ${i === libraryState.currentIndex ? "selected" : ""}" data-index="${i}">
         <div class="check-cell">
-          <input type="checkbox" class="select-box" data-id="${escapeHtml(p.arxiv_id)}" ${checked} />
-          <div class="title">${escapeHtml(p.title)}</div>
+          <input type="checkbox" aria-label="选择论文" class="select-box" data-id="${escapeHtml(p.arxiv_id)}" ${checked} />
+          <button class="title">${escapeHtml(p.title)}</button>
         </div>
         <div class="meta">
           <span class="cat">${cat}</span>
@@ -169,6 +210,7 @@ async function selectLibraryPaper(index) {
 
 function updateDeleteButton() {
   const btn = $("btn-delete-selected");
+  $("delete-confirm").classList.add("hidden");
   const n = libraryState.selected.size;
   btn.classList.toggle("hidden", n === 0);
   btn.textContent = n > 0 ? `删除选中（${n}）` : "删除选中";
@@ -177,6 +219,7 @@ function updateDeleteButton() {
 // 详情面板：展示完整信息、摘要、首页截图、卡片图片与重发入口
 async function openDetail(arxivId) {
   const detail = await bridge.apiGet("papers/detail", { arxiv_id: arxivId });
+  if (libraryState.items[libraryState.currentIndex]?.arxiv_id !== arxivId) return;
   state.detailId = arxivId;
   state.detail = detail;
   $("library-detail").classList.remove("hidden");
@@ -193,8 +236,8 @@ async function openDetail(arxivId) {
     .join("");
 
   // 操作按钮与各 tab 可用性（AI 总结 / 截图 / 卡片按需显示）
-  $("btn-detail-pdf").classList.toggle("hidden", !detail.pdf_file);
-  $("detail-arxiv-link").href = detail.abs_url || "#";
+  $("btn-detail-pdf").classList.toggle("hidden", !(detail.has_pdf ?? detail.pdf_file));
+  $("detail-arxiv-link").href = "https://arxiv.org/abs/" + encodeURIComponent(arxivId).replace("%2F", "/");
   document.querySelector('[data-dtab="summary"]').style.display = detail.llm_summary ? "" : "none";
   document.querySelector('[data-dtab="screenshot"]').style.display = detail.has_screenshot ? "" : "none";
   document.querySelector('[data-dtab="card"]').style.display = detail.has_card ? "" : "none";
@@ -305,6 +348,10 @@ async function loadDetailPreview() {
   try {
     state.detailPreview = await bridge.apiPost("papers/preview", {
       arxiv_id: state.detailId,
+      session: $("detail-session").value.trim(),
+      send_abstract: optionalFlag("detail-send-abstract"),
+      screenshot_pdf: optionalFlag("detail-screenshot"),
+      image_template: $("detail-template").value.trim() || undefined,
       send_as_image: $("detail-preview-as-image").checked,
     });
     renderDetailPreview();
@@ -337,8 +384,7 @@ async function onLibraryClick(event) {
 async function deleteSelected() {
   const ids = [...libraryState.selected];
   if (!ids.length) return;
-  if (!confirm(`确认删除选中的 ${ids.length} 篇论文及其 PDF / 截图 / 卡片？`)) return;
-  const btn = $("btn-delete-selected");
+  const btn = $("btn-confirm-delete");
   btn.disabled = true;
   try {
     const res = await bridge.apiPost("papers/delete", { arxiv_ids: ids });
@@ -378,14 +424,18 @@ async function fetchPapers() {
     const res = await bridge.apiPost("fetch", {
       mode,
       query: $("fetch-query").value.trim(),
-      max_results: Number($("fetch-count").value) || 3,
+      max_results: Number($("fetch-count").value) || undefined,
     });
     state.fetchedPapers = res.papers || [];
     state.selectedIndex = -1;
     state.preview = null;
-    renderFetchList();
-    $("preview-pane").classList.add("hidden");
-    if (!state.fetchedPapers.length) toast("未找到符合条件的论文");
+    $("fetch-split").classList.toggle("unselected", !state.fetchedPapers.length);
+    if (state.fetchedPapers.length) {
+      selectPaper(0);
+    } else {
+      renderFetchList();
+      $("preview-pane").classList.add("hidden");
+    }
   } catch (e) {
     toast(`获取失败: ${e.message || e}`);
   } finally {
@@ -404,7 +454,7 @@ function renderFetchList() {
     .map(
       (p, i) => `
     <div class="fetch-item ${i === state.selectedIndex ? "selected" : ""}" data-index="${i}">
-      <div class="title">${escapeHtml(p.title)}</div>
+      <button class="title">${escapeHtml(p.title)}</button>
       <div class="meta">${escapeHtml(p.arxiv_id)} · ${escapeHtml((p.categories || []).join(", "))}</div>
     </div>`
     )
@@ -418,7 +468,12 @@ function selectPaper(index) {
   const paper = state.fetchedPapers[index];
   $("preview-pane").classList.remove("hidden");
   $("preview-title").textContent = paper.title;
-  $("preview-text").textContent = "点击「预览样式」查看发送效果";
+  $("preview-meta").textContent = [paper.arxiv_id, (paper.authors || []).join(", ")].filter(Boolean).join(" · ");
+  state.previewTab = "plain";
+  document.querySelectorAll(".ptab").forEach((tab) =>
+    tab.classList.toggle("active", tab.dataset.ptab === "plain")
+  );
+  $("preview-text").textContent = paper.abstract || "点击「预览样式」查看发送效果";
   $("preview-image-wrap").classList.add("hidden");
   $("preview-text").classList.remove("hidden");
 }
@@ -441,7 +496,7 @@ function renderPreview() {
     } else {
       $("preview-text").textContent = preview.image_error
         ? `卡片渲染失败: ${preview.image_error}`
-        : "勾选「按图发送」后点击「预览样式」生成卡片图片";
+        : "将消息形式设为「整篇卡片」后点击「预览样式」生成卡片图片";
       $("preview-text").classList.remove("hidden");
       $("preview-image-wrap").classList.add("hidden");
     }
@@ -462,12 +517,15 @@ async function loadPreview() {
   btn.disabled = true;
   btn.textContent = "渲染中…";
   try {
-    state.preview = await bridge.apiPost("preview", {
+    const preview = await bridge.apiPost("preview", {
       paper,
-      send_as_image: $("send-as-image").checked,
-      send_abstract: $("send-abstract").checked,
+      session: $("send-session").value.trim(),
+      send_as_image: state.previewTab === "image" || optionalFlag("send-as-image"),
+      send_abstract: optionalFlag("send-abstract"),
       image_template: $("send-template").value.trim() || undefined,
     });
+    if (paper !== currentPaper()) return;
+    state.preview = preview;
     renderPreview();
   } catch (e) {
     toast(`预览失败: ${e.message || e}`);
@@ -496,12 +554,15 @@ async function sendPaper() {
       paper,
       session,
       text_format: $("send-format").value,
-      send_as_image: $("send-as-image").checked,
-      send_abstract: $("send-abstract").checked,
-      attach_pdf: $("send-attach-pdf").checked,
-      screenshot_pdf: $("send-screenshot").checked,
+      send_as_image: optionalFlag("send-as-image"),
+      send_abstract: optionalFlag("send-abstract"),
+      attach_pdf: optionalFlag("send-attach-pdf"),
+      screenshot_pdf: optionalFlag("send-screenshot"),
       image_template: $("send-template").value.trim() || undefined,
     });
+    const form = $("send-session").closest(".send-form");
+    form.querySelectorAll("select").forEach((select) => select.value = "auto");
+    $("send-template").value = "";
     toast(`发送成功，共 ${res.chains} 条消息`);
     await loadOverview();
     await loadLibrary();
@@ -519,6 +580,7 @@ async function triggerPush() {
   try {
     await bridge.apiPost("push/trigger", {});
     toast("定时推送已触发，请查看日志确认结果");
+    await loadOverview();
     await loadLibrary();
   } catch (e) {
     toast(`触发失败: ${e.message || e}`);
@@ -529,171 +591,189 @@ async function triggerPush() {
 
 // ── 设置（在线修改配置） ──────────────────────────────
 
-// 向实例级适配列表添加一行（entry 为空对象时添加空行）
-function addInstanceRow(entry = {}) {
-  const row = document.createElement("div");
-  row.className = "instance-row";
-  row.innerHTML = `
-    <input class="input inst-session" list="session-list" placeholder="机器人所在会话 UMO" value="${escapeHtml(entry.session || "")}" />
-    <select class="input inst-format">
-      <option value="plain">plain</option>
-      <option value="markdown">markdown</option>
-    </select>
-    <label class="check"><input type="checkbox" class="inst-forward" ${entry.use_forward ? "checked" : ""} /> 合并转发</label>
-    <input class="input inst-bot-name" placeholder="机器人昵称" value="${escapeHtml(entry.bot_name || "")}" />
-    <button class="btn inst-remove">删除</button>`;
-  row.querySelector(".inst-format").value = entry.text_format || "plain";
-  row.querySelector(".inst-remove").addEventListener("click", () => row.remove());
-  $("instances-list").appendChild(row);
+// Both editors use the plugin schema for field order, defaults and labels.
+function element(parent, tag, className, text = "") {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  parent.append(node);
+  return node;
 }
 
-// 多行文本框解析为非空行数组
-function configLines(id) {
-  return $(id).value
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
+function renderFields(parent, items, values) {
+  const conditions = [];
+  for (const [key, meta] of Object.entries(items)) {
+    if (meta.invisible) continue;
+    if (meta.type === "object") {
+      const block = element(parent, "section", "settings-layer");
+      element(block, "h4", "", meta.description);
+      element(block, "p", "muted", meta.hint);
+      values[key] ??= {};
+      renderFields(block, meta.items, values[key]);
+      continue;
+    }
+    if (meta.type === "template_list") {
+      const block = element(parent, "section", "instances");
+      const head = element(block, "div", "instances-head");
+      element(head, "h4", "", meta.description);
+      const add = element(head, "button", "btn small", "添加实例");
+      add.type = "button";
+      element(block, "p", "muted", meta.hint);
+      const entries = (values[key] ??= []);
+      const addRow = (entry) => {
+        const row = element(block, "div", "instance-row");
+        entry.__template_key = "instance";
+        renderFields(row, meta.templates.instance.items, entry);
+        const remove = element(row, "button", "btn small", "删除此实例");
+        remove.type = "button";
+        remove.onclick = () => {
+          entries.splice(entries.indexOf(entry), 1);
+          row.remove();
+        };
+      };
+      entries.forEach(addRow);
+      add.onclick = () => {
+        const entry = {};
+        entries.push(entry);
+        addRow(entry);
+        block.lastChild.querySelector("input").focus();
+      };
+      continue;
+    }
+
+    const flag = meta.type === "bool";
+    const list = meta.type === "list";
+    const label = element(parent, "label", flag ? "toggle" : "");
+    const title = element(label, "span", flag ? "check" : "",
+      meta.description + (list ? "（每行一个）" : ""));
+    const tag = meta.options ? "select" : list || meta.type === "text" ? "textarea" : "input";
+    const input = element(label, tag, flag ? "" : "input");
+    input.name = key;
+    const value = (values[key] ??= meta.default);
+    if (flag) {
+      input.type = "checkbox";
+      input.checked = value;
+      title.prepend(input);
+    } else {
+      if (meta.options) {
+        meta.options.forEach((option, i) => input.add(new Option(meta.labels?.[i] || option, option)));
+      } else if (meta.type === "int") {
+        input.type = "number";
+        input.min = meta.min ?? 1;
+        if (meta.max) input.max = meta.max;
+        input.required = true;
+      } else if (key === "push_time") {
+        input.type = "time";
+        input.required = true;
+      } else if (key === "session" || key === "image_template") {
+        input.setAttribute("list", key === "session" ? "session-list" : "template-list");
+        input.required = key === "session";
+      } else if (meta._special === "select_provider") {
+        input.placeholder = "提供商 ID";
+      }
+      input.value = list ? value.join("\n") : value;
+    }
+    if (meta.hint) element(label, "small", "muted", meta.hint);
+    if (meta.condition) {
+      conditions.push(() => label.classList.toggle("hidden",
+        Object.entries(meta.condition).some(([k, v]) => values[k] !== v)));
+    }
+    input.oninput = () => {
+      if (flag) values[key] = input.checked;
+      else if (list) values[key] = input.value.split("\n").map((s) => s.trim()).filter(Boolean);
+      else if (meta.type === "int") values[key] = input.valueAsNumber;
+      else values[key] = meta.type === "text" ? input.value : input.value.trim();
+      conditions.forEach((refresh) => refresh());
+    };
+  }
+  conditions.forEach((refresh) => refresh());
 }
 
 async function loadConfigForm() {
+  const form = $("settings-form");
+  $("save-settings-bottom").disabled = $("btn-save-config").disabled = true;
   try {
-    const cfg = await bridge.apiGet("config");
-    state.fullConfig = cfg;
-    const arxiv = cfg.arxiv_config || {};
-    const push = cfg.push_config || {};
-    const send = cfg.send_config || {};
-    const pcfg = cfg.platform_config || {};
-    const storage = cfg.storage_config || {};
-    const llm = cfg.llm_config || {};
-
-    // ArXiv 获取
-    $("cfg-categories").value = (arxiv.categories || []).join("\n");
-    $("cfg-tags").value = (arxiv.tags || []).join("\n");
-    $("cfg-max-results").value = arxiv.max_results ?? 1;
-    $("cfg-timeout").value = arxiv.timeout_seconds ?? 30;
-    $("cfg-pdf-mirrors").value = (arxiv.pdf_mirrors || []).join("\n");
-
-    // 定时推送
-    $("cfg-push-time").value = push.push_time || "09:00";
-    $("cfg-push-timezone").value = push.push_timezone || "Asia/Shanghai";
-    $("cfg-target-sessions").value = (push.target_sessions || []).join("\n");
-    $("cfg-history-days").value = push.history_retention_days ?? 30;
-
-    // 发送内容
-    $("cfg-send-abstract").checked = send.send_abstract !== false;
-    $("cfg-abstract-as-image").checked = send.abstract_as_image === true;
-    $("cfg-attach-pdf").checked = send.attach_pdf !== false;
-    $("cfg-screenshot-pdf").checked = send.screenshot_pdf !== false;
-    $("cfg-screenshot-dpi").value = send.screenshot_dpi ?? 150;
-    $("cfg-max-pdf-size").value = send.max_pdf_size_mb ?? 20;
-
-    // 平台适配
-    $("cfg-send-as-image").checked = pcfg.send_as_image === true;
-    $("cfg-image-template").value = pcfg.image_template || "default";
-    $("cfg-default-format").value = pcfg.default?.text_format || "plain";
-    $("cfg-qqofficial-format").value = pcfg.qqofficial?.text_format || "markdown";
-    $("cfg-aiocqhttp-forward").checked = pcfg.aiocqhttp?.use_forward === true;
-    $("cfg-aiocqhttp-bot-name").value = pcfg.aiocqhttp?.bot_name || "ArXiv Bot";
-    $("instances-list").innerHTML = "";
-    (pcfg.instances || []).forEach((entry) => addInstanceRow(entry));
-
-    // 论文库存储
-    $("cfg-store-papers").checked = storage.store_papers !== false;
-    $("cfg-retention-days").value = storage.paper_retention_days ?? 7;
-
-    // LLM 赋能
-    $("cfg-abstract-mode").value = llm.abstract_mode || "original";
-    $("cfg-translate-provider").value = llm.translate_provider_id || "";
-    $("cfg-llm-summarize").checked = llm.llm_summarize === true;
-    $("cfg-summarize-provider").value = llm.summarize_provider_id || "";
-    $("cfg-summary-prompt").value = llm.llm_summary_prompt || "";
-
+    const { schema, ...config } = await bridge.apiGet("config");
+    form.replaceChildren();
+    const nav = $("settings-nav");
+    nav.replaceChildren();
+    for (const [key, meta] of Object.entries(schema)) {
+      const block = element(form, "section", "settings-block");
+      block.id = "settings-" + key;
+      const jump = element(nav, "button", "", meta.description);
+      const number = document.createElement("span");
+      number.textContent = String(nav.children.length).padStart(2, "0");
+      jump.prepend(number);
+      jump.onclick = () => block.scrollIntoView({ block: "start" });
+      element(block, "h3", "", meta.description);
+      element(block, "p", "muted", meta.hint);
+      const fields = key === "platform_config" ? element(block, "div", "layers") : block;
+      renderFields(fields, meta.items, config[key]);
+    }
+    $("confirm-clear").checked = false;
+    $("clear-warning").classList.add("hidden");
+    const storage = form.elements.namedItem("store_papers");
+    storage.addEventListener("change", () => {
+      $("confirm-clear").checked = false;
+      $("clear-warning").classList.toggle("hidden",
+        storage.checked || !state.savedConfig.storage_config.store_papers);
+    });
+    state.fullConfig = config;
+    state.savedConfig = structuredClone(config);
     $("config-status").textContent = "";
+    $("save-settings-bottom").disabled = $("btn-save-config").disabled = false;
+    updateSettingsNav();
   } catch (e) {
     toast(`读取配置失败: ${e.message || e}`);
   }
 }
 
-async function saveConfigForm() {
-  const btn = $("btn-save-config");
-  btn.disabled = true;
-  try {
-    const full = state.fullConfig || {};
-    const pcfg = full.platform_config || {};
-    // 收集实例级适配行（跳过未填会话的行）
-    const instances = [...document.querySelectorAll("#instances-list .instance-row")]
-      .map((row) => ({
-        session: row.querySelector(".inst-session").value.trim(),
-        text_format: row.querySelector(".inst-format").value,
-        use_forward: row.querySelector(".inst-forward").checked,
-        bot_name: row.querySelector(".inst-bot-name").value.trim() || "ArXiv Bot",
-      }))
-      .filter((e) => e.session);
+function updateSettingsNav() {
+  const nav = $("settings-nav");
+  if ($("tab-settings").classList.contains("hidden") || !nav.children.length) return;
+  const groups = [...$("settings-form").children];
+  const atBottom = window.scrollY + window.innerHeight >= root.scrollHeight - 2;
+  let current = 0;
+  groups.forEach((block, i) => {
+    if (atBottom || block.getBoundingClientRect().top <= 155) current = i;
+  });
+  [...nav.children].forEach((btn, i) => btn.classList.toggle("active", i === current));
+}
 
-    // 每组基于已读配置展开覆盖，避免丢失未在表单中暴露的键
-    const updates = [
-      ["arxiv_config", {
-        ...(full.arxiv_config || {}),
-        categories: configLines("cfg-categories"),
-        tags: configLines("cfg-tags"),
-        max_results: Number($("cfg-max-results").value) || 1,
-        timeout_seconds: Number($("cfg-timeout").value) || 30,
-        pdf_mirrors: configLines("cfg-pdf-mirrors"),
-      }],
-      ["push_config", {
-        ...(full.push_config || {}),
-        push_time: $("cfg-push-time").value.trim() || "09:00",
-        push_timezone: $("cfg-push-timezone").value.trim() || "Asia/Shanghai",
-        target_sessions: configLines("cfg-target-sessions"),
-        history_retention_days: Number($("cfg-history-days").value) || 30,
-      }],
-      ["send_config", {
-        ...(full.send_config || {}),
-        send_abstract: $("cfg-send-abstract").checked,
-        abstract_as_image: $("cfg-abstract-as-image").checked,
-        attach_pdf: $("cfg-attach-pdf").checked,
-        screenshot_pdf: $("cfg-screenshot-pdf").checked,
-        screenshot_dpi: Number($("cfg-screenshot-dpi").value) || 150,
-        max_pdf_size_mb: Number($("cfg-max-pdf-size").value) || 20,
-      }],
-      ["platform_config", {
-        ...pcfg,
-        send_as_image: $("cfg-send-as-image").checked,
-        image_template: $("cfg-image-template").value.trim() || "default",
-        default: { ...(pcfg.default || {}), text_format: $("cfg-default-format").value },
-        aiocqhttp: {
-          ...(pcfg.aiocqhttp || {}),
-          use_forward: $("cfg-aiocqhttp-forward").checked,
-          bot_name: $("cfg-aiocqhttp-bot-name").value.trim() || "ArXiv Bot",
-        },
-        qqofficial: { ...(pcfg.qqofficial || {}), text_format: $("cfg-qqofficial-format").value },
-        instances,
-      }],
-      ["storage_config", {
-        ...(full.storage_config || {}),
-        store_papers: $("cfg-store-papers").checked,
-        paper_retention_days: Number($("cfg-retention-days").value) || 7,
-      }],
-      ["llm_config", {
-        ...(full.llm_config || {}),
-        abstract_mode: $("cfg-abstract-mode").value,
-        translate_provider_id: $("cfg-translate-provider").value.trim(),
-        llm_summarize: $("cfg-llm-summarize").checked,
-        summarize_provider_id: $("cfg-summarize-provider").value.trim(),
-        llm_summary_prompt: $("cfg-summary-prompt").value,
-      }],
-    ];
-    for (const [group, values] of updates) {
+async function saveConfigForm() {
+  if (!$("settings-form").reportValidity()) return;
+  const config = state.fullConfig;
+  if (state.savedConfig.storage_config.store_papers && !config.storage_config.store_papers &&
+      !$("confirm-clear").checked) {
+    $("clear-warning").classList.remove("hidden");
+    $("confirm-clear").focus();
+    toast("请确认是否清空论文库");
+    return;
+  }
+
+  const btn = $("btn-save-config");
+  $("save-settings-bottom").disabled = btn.disabled = true;
+  const storageChanged = state.savedConfig.storage_config.store_papers !== config.storage_config.store_papers;
+  try {
+    for (const [group, fields] of Object.entries(config)) {
+      const previous = state.savedConfig[group];
+      const changes = Object.entries(fields).filter(([key, value]) =>
+        JSON.stringify(previous[key]) !== JSON.stringify(value));
+      if (!changes.length) continue;
+      const values = structuredClone(Object.fromEntries(changes));
       await bridge.apiPost("config", { group, values });
+      Object.assign(previous, values);
     }
-    $("config-status").textContent = "已保存，配置即时生效。";
+    $("clear-warning").classList.add("hidden");
+    $("config-status").textContent = "配置已保存";
     toast("配置已保存");
     await loadOverview();
+    if (storageChanged) await loadLibrary();
   } catch (e) {
     toast(`保存失败: ${e.message || e}`);
     $("config-status").textContent = "保存失败";
   } finally {
-    btn.disabled = false;
+    $("save-settings-bottom").disabled = btn.disabled = false;
   }
 }
 
@@ -715,12 +795,15 @@ async function resendDetail() {
       arxiv_id: arxivId,
       session,
       text_format: $("detail-format").value,
-      send_as_image: $("detail-as-image").checked,
-      send_abstract: $("detail-send-abstract").checked,
-      attach_pdf: $("detail-attach-pdf").checked,
-      screenshot_pdf: $("detail-screenshot").checked,
+      send_as_image: optionalFlag("detail-as-image"),
+      send_abstract: optionalFlag("detail-send-abstract"),
+      attach_pdf: optionalFlag("detail-attach-pdf"),
+      screenshot_pdf: optionalFlag("detail-screenshot"),
       image_template: $("detail-template").value.trim() || undefined,
     });
+    const form = $("detail-session").closest(".send-form");
+    form.querySelectorAll("select").forEach((select) => select.value = "auto");
+    $("detail-template").value = "";
     toast(`重发成功，共 ${res.chains} 条消息`);
     await loadOverview();
     await loadLibrary();
@@ -737,13 +820,20 @@ async function resendDetail() {
 function bindEvents() {
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+      if (tab.classList.contains("active")) return;
+      document.querySelectorAll(".tab").forEach((t) => {
+        t.classList.remove("active");
+        t.removeAttribute("aria-current");
+      });
       tab.classList.add("active");
+      tab.setAttribute("aria-current", "page");
+      window.scrollTo(0, 0);
       const name = tab.dataset.tab;
       $("tab-library").classList.toggle("hidden", name !== "library");
       $("tab-fetcher").classList.toggle("hidden", name !== "fetcher");
       $("tab-settings").classList.toggle("hidden", name !== "settings");
-      if (name === "settings") loadConfigForm();
+      if (name === "settings" && !state.fullConfig) loadConfigForm();
+      updateSettingsNav();
     });
   });
 
@@ -752,12 +842,17 @@ function bindEvents() {
       document.querySelectorAll(".ptab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
       state.previewTab = tab.dataset.ptab;
-      renderPreview();
+      if (state.previewTab === "image" && !state.preview?.image_base64) loadPreview();
+      else if (state.preview) renderPreview();
+      else loadPreview();
     });
   });
 
   $("fetch-mode").addEventListener("change", () => {
     const mode = $("fetch-mode").value;
+    $("fetch-query").disabled = mode === "latest";
+    $("fetch-query").required = mode !== "latest";
+    $("fetch-count").disabled = mode === "id";
     $("fetch-query").placeholder =
       mode === "search"
         ? "搜索关键词，如 diffusion model"
@@ -772,10 +867,37 @@ function bindEvents() {
   });
 
   $("library-list").addEventListener("click", onLibraryClick);
-  $("btn-delete-selected").addEventListener("click", deleteSelected);
+  $("btn-start").onclick = () => {
+    const destination = state.overview.storage.enabled ? "fetcher" : "settings";
+    document.querySelector('[data-tab="' + destination + '"]').click();
+  };
+  $("filter-library").oninput = filterLibrary;
+  $("btn-more").onclick = async () => {
+    $("btn-more").disabled = true;
+    try {
+      await loadLibrary(true);
+    } catch (e) {
+      toast(`加载失败: ${e.message || e}`);
+    } finally {
+      $("btn-more").disabled = false;
+    }
+  };
+  $("btn-delete-selected").onclick = () => {
+    $("delete-message").textContent = `删除选中的 ${libraryState.selected.size} 篇论文及其 PDF、截图与卡片？此操作无法撤销。`;
+    $("delete-confirm").classList.remove("hidden");
+    $("btn-cancel-delete").focus();
+  };
+  $("btn-cancel-delete").onclick = () => $("delete-confirm").classList.add("hidden");
+  $("btn-confirm-delete").onclick = deleteSelected;
+  window.addEventListener("scroll", updateSettingsNav, { passive: true });
+  $("save-settings-bottom").onclick = saveConfigForm;
   $("btn-detail-pdf").addEventListener("click", async () => {
-    if (state.detail?.pdf_file) {
-      await bridge.download("papers/pdf", { arxiv_id: state.detailId }, state.detail.pdf_file);
+    if (!state.detailId) return;
+    try {
+      const filename = state.detail.pdf_file || state.detailId.replace("/", "_") + ".pdf";
+      await bridge.download("papers/pdf", { arxiv_id: state.detailId }, filename);
+    } catch (e) {
+      toast(`下载失败: ${e.message || e}`);
     }
   });
 
@@ -798,7 +920,10 @@ function bindEvents() {
   $("btn-detail-preview").addEventListener("click", loadDetailPreview);
 
   $("send-session").addEventListener("input", updateSessionPlatform);
-  $("btn-fetch").addEventListener("click", fetchPapers);
+  $("fetch-form").onsubmit = (event) => {
+    event.preventDefault();
+    fetchPapers();
+  };
   $("btn-preview").addEventListener("click", loadPreview);
   $("btn-send").addEventListener("click", sendPaper);
   $("btn-trigger").addEventListener("click", triggerPush);
@@ -806,17 +931,31 @@ function bindEvents() {
   $("btn-resend").addEventListener("click", resendDetail);
   $("btn-save-config").addEventListener("click", saveConfigForm);
   $("btn-reload-config").addEventListener("click", loadConfigForm);
-  $("btn-add-instance").addEventListener("click", () => addInstanceRow());
-  $("btn-reload-library").addEventListener("click", async () => {
-    await loadOverview();
-    await loadLibrary();
-    toast("已刷新");
+  $("detail-session").addEventListener("input", updateSessionPlatform);
+  $("btn-reload-library").addEventListener("click", async (event) => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      await loadOverview();
+      await loadLibrary();
+      toast("已刷新");
+    } catch (e) {
+      toast(`刷新失败: ${e.message || e}`);
+    } finally {
+      btn.disabled = false;
+    }
   });
 }
 
 (async function init() {
   try {
-    await bridge.ready();
+    if (!bridge) throw new Error("请在 AstrBot 管理面板中打开此插件页面");
+    const context = await bridge.ready();
+    const applyTheme = (ctx) => {
+      if (typeof ctx?.isDark === "boolean") root.dataset.theme = ctx.isDark ? "dark" : "light";
+    };
+    applyTheme(context);
+    bridge.onContext?.(applyTheme);
     bindEvents();
     await loadOverview();
     await loadLibrary();
