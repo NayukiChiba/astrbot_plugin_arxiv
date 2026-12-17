@@ -49,7 +49,7 @@ function fmtTime(ts) {
 function escapeHtml(text) {
   const div = document.createElement("div");
   div.textContent = text ?? "";
-  return div.innerHTML;
+  return div.innerHTML.replaceAll('"', "&quot;");
 }
 
 // ── 概览 ──────────────────────────────────────────────
@@ -110,11 +110,13 @@ function optionalFlag(id) {
 
 const libraryState = { selected: new Set(), items: [], currentIndex: -1 };
 
-async function loadLibrary() {
-  const res = await bridge.apiGet("papers", { limit: 100 });
-  const items = res.items || [];
+async function loadLibrary(append = false) {
+  const offset = append ? libraryState.items.length : 0;
+  const res = await bridge.apiGet("papers", { limit: 100, offset });
+  const items = append ? libraryState.items.concat(res.items) : res.items || [];
   libraryState.items = items;
-  libraryState.selected.clear();
+  $("btn-more").classList.toggle("hidden", items.length >= (res.total ?? items.length));
+  if (!append) libraryState.selected.clear();
   updateDeleteButton();
 
   const empty = $("library-empty");
@@ -129,22 +131,38 @@ async function loadLibrary() {
   }
   empty.classList.add("hidden");
   split.classList.remove("hidden");
-  renderLibraryList();
-  // 保持选中刷新前查看的论文，否则默认选中第一篇
-  const idx = items.findIndex((p) => p.arxiv_id === state.detailId);
-  await selectLibraryPaper(idx >= 0 ? idx : 0);
+  await filterLibrary();
+}
+
+async function filterLibrary() {
+  const query = $("filter-library").value.trim().toLowerCase();
+  libraryState.matches = libraryState.items.map((p) =>
+    [p.title, p.arxiv_id, ...(p.authors || []), ...(p.categories || [])]
+      .join(" ").toLowerCase().includes(query)
+  );
+  const first = libraryState.matches.indexOf(true);
+  $("no-match").classList.toggle("hidden", first >= 0);
+  if (first < 0) {
+    $("library-detail").classList.add("hidden");
+    libraryState.currentIndex = -1;
+    renderLibraryList();
+    return;
+  }
+  const index = libraryState.items.findIndex((p) => p.arxiv_id === state.detailId);
+  await selectLibraryPaper(libraryState.matches[index] ? index : first);
 }
 
 function renderLibraryList() {
   $("library-list").innerHTML = libraryState.items
     .map((p, i) => {
+      if (!libraryState.matches[i]) return "";
       const cat = escapeHtml((p.categories || [])[0] || "");
       const checked = libraryState.selected.has(p.arxiv_id) ? "checked" : "";
       return `
       <div class="fetch-item ${i === libraryState.currentIndex ? "selected" : ""}" data-index="${i}">
         <div class="check-cell">
-          <input type="checkbox" class="select-box" data-id="${escapeHtml(p.arxiv_id)}" ${checked} />
-          <div class="title">${escapeHtml(p.title)}</div>
+          <input type="checkbox" aria-label="选择论文" class="select-box" data-id="${escapeHtml(p.arxiv_id)}" ${checked} />
+          <button class="title">${escapeHtml(p.title)}</button>
         </div>
         <div class="meta">
           <span class="cat">${cat}</span>
@@ -179,6 +197,7 @@ function updateDeleteButton() {
 // 详情面板：展示完整信息、摘要、首页截图、卡片图片与重发入口
 async function openDetail(arxivId) {
   const detail = await bridge.apiGet("papers/detail", { arxiv_id: arxivId });
+  if (libraryState.items[libraryState.currentIndex]?.arxiv_id !== arxivId) return;
   state.detailId = arxivId;
   state.detail = detail;
   $("library-detail").classList.remove("hidden");
@@ -805,6 +824,17 @@ function bindEvents() {
   });
 
   $("library-list").addEventListener("click", onLibraryClick);
+  $("filter-library").oninput = filterLibrary;
+  $("btn-more").onclick = async () => {
+    $("btn-more").disabled = true;
+    try {
+      await loadLibrary(true);
+    } catch (e) {
+      toast(`加载失败: ${e.message || e}`);
+    } finally {
+      $("btn-more").disabled = false;
+    }
+  };
   $("btn-delete-selected").onclick = () => {
     $("delete-message").textContent = `删除选中的 ${libraryState.selected.size} 篇论文及其 PDF、截图与卡片？此操作无法撤销。`;
     $("delete-confirm").classList.remove("hidden");

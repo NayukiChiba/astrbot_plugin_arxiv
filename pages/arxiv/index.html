@@ -39,9 +39,16 @@
         </div>
         <div id="library-split" class="split hidden">
           <!-- 左栏：论文列表 -->
-          <div id="library-list" class="fetch-list"></div>
+          <div class="library-column">
+            <label class="filter">
+              <input id="filter-library" type="search" aria-label="筛选已加载论文" placeholder="筛选标题、作者、分类或 ID" />
+            </label>
+            <div id="library-list" class="fetch-list"></div>
+            <button class="btn more hidden" id="btn-more">加载更多</button>
+          </div>
 
           <!-- 右栏：论文详情 + 重发面板 -->
+          <div id="no-match" class="empty hidden">没有匹配的论文，请换个关键词。</div>
           <div id="library-detail" class="preview hidden">
             <div id="detail-title" class="preview-title"></div>
             <div id="detail-meta" class="detail-meta"></div>
