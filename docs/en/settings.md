@@ -38,11 +38,18 @@ Use the moon or sun icon to switch themes. On narrow screens the paper details a
 
 ## Preview the paper card
 
-Select a paper under **获取与发送**, choose **卡片图片** and click **预览样式**. If your bot uses a custom template, enter `default` under **本次发送选项 → 卡片模板**. This preview includes metadata and an optional abstract. Full delivery can also include an AI summary, as shown below, and the first PDF page.
+The four built-in templates are Minimal (`minimal`), arXiv abstract page (`arxiv`), Sunrise (`default`) and AstrBot (`astrbot`). On 4.23.0, enter the template name directly in plugin settings.
+
+![Four template thumbnails and the current selection](../images/template-picker.png)
+
+- In **获取与发送**, fetch paper `2312.00752` by ID. Select **卡片图片** and click a thumbnail to preview the paper’s metadata and optional abstract.
+- Under **论文库 → 发送预览 → 卡片图片**, choose a template and click **渲染预览**. The library reuses saved content, including any enabled summary and PDF screenshot. The result becomes the latest stored card for this paper.
+- Both pickers switch the current delivery to a full card. A successful send restores the bot settings. You can preview without sending. The dropdown also lists custom templates.
+- To save a preference, enable full cards globally or for a specific bot in **设置 → 消息展示与机器人适配**, choose a style and save.
 
 ![Example of the default paper card](../images/paper-card.jpg)
 
-To keep using cards, change the global or per-bot settings under **消息展示与机器人适配**. Reloading upgrades untouched copies of the previous default template. To keep a customized `default.html` alongside the new design, rename your copy and reload the plugin.
+Reloading upgrades untouched copies of the previous default template. To keep a customized `default.html` alongside the new design, rename your copy and reload the plugin.
 
 ## Settings
 
