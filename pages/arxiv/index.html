@@ -20,6 +20,13 @@
       <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
       <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
     </svg>
+    <!-- Older hosts rewrite static asset URLs when they serve the page. -->
+    <div id="card-covers" hidden>
+      <img src="./cards/minimal.jpg" data-name="minimal" alt="简约">
+      <img src="./cards/arxiv.jpg" data-name="arxiv" alt="arXiv 原站">
+      <img src="./cards/default.jpg" data-name="default" alt="日出山脊">
+      <img src="./cards/astrbot.jpg" data-name="astrbot" alt="AstrBot">
+    </div>
     <header class="topbar">
       <div class="bar-inner">
         <h1>
@@ -101,6 +108,7 @@
                 <button class="pvtab" data-pvtab="markdown">Markdown</button>
                 <button class="pvtab" data-pvtab="image">卡片图片</button>
               </div>
+              <div id="detail-preview-slot"></div>
               <pre id="detail-preview-text" class="preview-text"></pre>
               <div id="detail-preview-image-wrap" class="hidden center">
                 <img id="detail-preview-image" alt="卡片预览" />
@@ -137,12 +145,6 @@
                       <option value="markdown">Markdown</option>
                     </select>
                   </label>
-                  <label>
-                    卡片模板
-                    <input id="detail-template" class="input" list="template-list" placeholder="留空跟随机器人设置" />
-                  </label>
-                </div>
-                <div class="send-grid">
                   <label>消息形式
                     <select class="input" id="detail-as-image">
                       <option value="auto">跟随配置</option>
@@ -150,6 +152,11 @@
                       <option value="false">文本</option>
                     </select>
                   </label>
+                </div>
+                <div id="detail-options-slot">
+                  <div id="detail-picker" class="template-picker"></div>
+                </div>
+                <div class="send-grid">
                   <label>包含摘要
                     <select class="input" id="detail-send-abstract">
                       <option value="auto">跟随配置</option>
@@ -222,6 +229,7 @@
               <button class="ptab" data-ptab="markdown">Markdown</button>
               <button class="ptab" data-ptab="image">卡片图片</button>
             </div>
+            <div id="send-preview-slot"></div>
             <pre id="preview-text" class="preview-text"></pre>
             <div id="preview-image-wrap" class="hidden center">
               <img id="preview-image" alt="卡片预览" />
@@ -244,14 +252,6 @@
                       <option value="markdown">Markdown</option>
                     </select>
                   </label>
-                  <label id="wrap-send-template">
-                    卡片模板
-                    <input id="send-template" class="input" list="template-list" placeholder="留空跟随机器人设置" />
-                    <datalist id="template-list"></datalist>
-                  </label>
-                </div>
-
-                <div class="send-grid">
                   <label>消息形式
                     <select class="input" id="send-as-image">
                       <option value="auto">跟随配置</option>
@@ -259,6 +259,11 @@
                       <option value="false">文本</option>
                     </select>
                   </label>
+                </div>
+                <div id="send-options-slot">
+                  <div id="send-picker" class="template-picker"></div>
+                </div>
+                <div class="send-grid">
                   <label>包含摘要
                     <select class="input" id="send-abstract">
                       <option value="auto">跟随配置</option>

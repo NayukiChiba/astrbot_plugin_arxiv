@@ -240,6 +240,53 @@ textarea { resize: vertical; }
 .send-form .panel-row { justify-content: flex-end; }
 .toast { position: fixed; z-index: 10; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--surface); padding: 12px 20px; border-radius: 11px; width: max-content; max-width: 90%; overflow-wrap: anywhere; box-shadow: var(--shadow); }
 
+/* Card styles share the same picker in settings, previews and one-time sends. */
+.template-picker {
+  grid-column: 1 / -1;
+  min-width: 0;
+  container-type: inline-size;
+  color: var(--ink);
+  font-size: 13px;
+}
+.settings-layer > .template-picker, .instance-row > .template-picker { order: 1; }
+.preview .template-picker { margin-top: 16px; }
+.template-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 600; }
+.template-head .input { width: min(56%, 176px); min-height: 34px; padding: 5px 9px; font-size: 13px; }
+.template-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0 8px; }
+.template-tile {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  overflow: hidden;
+  position: relative;
+  transition: border-color .15s, box-shadow .15s;
+}
+.template-tile img { width: 100%; display: block; aspect-ratio: 20 / 13; object-fit: cover; object-position: top; }
+.template-tile span { display: block; padding: 8px 3px; font-size: 13px; font-weight: 550; border-top: 1px solid var(--border); }
+.template-tile:hover { border-color: var(--accent); }
+.template-tile[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.template-tile[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  width: 21px;
+  line-height: 21px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: bold;
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+@container (max-width: 470px) {
+  .template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+
 /* Settings index and field groups */
 #tab-settings .page-heading { position: sticky; top: 0; z-index: 3; background: var(--bg); }
 .settings-layout { display: grid; grid-template-columns: 218px minmax(0, 1fr); align-items: start; gap: 28px; }
