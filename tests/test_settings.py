@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -41,6 +42,7 @@ def test_upgrade_survives_schema_cleanup_and_second_load(tmp_path):
         assert defaults["image_template"] == "news"
         instance = cfg["platform_config"]["instances"][0]
         assert instance["__template_key"] == "instance"
+        assert instance["bot_id"] == "bot" and "session" not in instance
         assert instance["forward_mode"] == "off"
 
 
@@ -58,7 +60,17 @@ def test_instance_overrides_only_selected_fields_and_respects_platform_limits():
             }
         ],
     }
-    plugin = ArxivPlugin(None, {"platform_config": platform})
+    manager = SimpleNamespace(
+        platforms_config=[
+            {"id": "bot", "type": "qq_official_webhook"},
+            {"id": "other", "type": "qq_official"},
+        ]
+    )
+    plugin = ArxivPlugin(
+        SimpleNamespace(platform_manager=manager), {"platform_config": platform}
+    )
+    plugin._migrate_config()
+    assert not plugin._platform_settings("qq_official", "new")["send_as_image"]
     assert plugin._platform_settings("qqofficial_webhook", "other")["send_as_image"]
     assert plugin._platform_settings("qq_official", "other")["send_as_image"]
     assert plugin._platform_settings(
@@ -98,3 +110,46 @@ async def test_summary_screenshot_stays_private_when_sending_is_disabled(
     assert artifacts.llm_summary == "summary"
     assert not artifacts.screenshot_path
     assert not any(isinstance(item, Image) for chain in chains for item in chain.chain)
+
+
+def test_migration_isolates_two_onebot_instances_after_reload(tmp_path):
+    schema = json.loads((Path(__file__).parents[1] / "_conf_schema.json").read_text())
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "platform_config": {
+                    "aiocqhttp": {"use_forward": True, "bot_name": "Lab"},
+                    "instances": [
+                        {"session": "one:GroupMessage:12", "forward_mode": "off"},
+                        {"session": "one:FriendMessage:34", "display_mode": "card"},
+                    ],
+                }
+            }
+        )
+    )
+    manager = SimpleNamespace(
+        platforms_config=[{"id": bot, "type": "aiocqhttp"} for bot in ["one", "two"]]
+    )
+    ctx = SimpleNamespace(
+        platform_manager=manager,
+        get_platform_inst=lambda _: SimpleNamespace(
+            meta=lambda: SimpleNamespace(name="aiocqhttp")
+        ),
+    )
+    for _ in range(2):
+        cfg = AstrBotConfig(config_path=str(path), schema=schema)
+        plugin = ArxivPlugin(ctx, cfg)
+        plugin._migrate_config()
+        instances = cfg["platform_config"]["instances"]
+        assert len(instances) == 2
+        first = plugin._settings_for_session("one:GroupMessage:42")
+        second = plugin._settings_for_session("two:GroupMessage:42")
+        assert first["send_as_image"] and not first["use_forward"]
+        assert second["bot_name"] == "Lab" and second["use_forward"]
+        assert not second["send_as_image"]
+        assert not plugin._settings_for_session("new:GroupMessage:42").get(
+            "use_forward"
+        )
+        instances[0]["bot_name"] = "Other"
+        assert plugin._settings_for_session("two:GroupMessage:42")["bot_name"] == "Lab"

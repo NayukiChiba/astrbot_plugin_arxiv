@@ -103,7 +103,7 @@ function updateStorageInfo() {
   $("btn-cleanup").disabled = !storage.enabled || !storage.count;
 }
 
-// 根据所选会话推断平台类型并展示该平台的生效设置
+// Match the exact bot ID, including when several bots share an adapter.
 function updateSessionPlatform() {
   for (const prefix of ["send", "detail"]) {
     const session = $(prefix + "-session").value.trim();
@@ -118,7 +118,7 @@ function updateSessionPlatform() {
     const display = eff.send_as_image
       ? "整篇卡片 · " + eff.image_template
       : eff.text_format + (eff.abstract_as_image ? " · 摘要单独成图" : "");
-    label.textContent = [hit.name, display, eff.use_forward ? "合并转发" : "逐条发送"].join(" · ")
+    label.textContent = [hit.id, hit.name, display, eff.use_forward ? "合并转发" : "逐条发送"].join(" · ")
       + "（下方选择仅覆盖本次发送）";
   }
 }
@@ -616,27 +616,53 @@ function renderFields(parent, items, values) {
       const block = element(parent, "section", "instances");
       const head = element(block, "div", "instances-head");
       element(head, "h4", "", meta.description);
-      const add = element(head, "button", "btn small", "添加实例");
+      const add = element(head, "button", "btn small", "添加机器人");
       add.type = "button";
       element(block, "p", "muted", meta.hint);
       const entries = (values[key] ??= []);
+      const bots = state.overview?.platforms || [];
+      const choices = element(block, "datalist", "");
+      choices.id = "bot-list";
+      for (const bot of bots) choices.append(new Option(bot.name, bot.id));
+      const refresh = () => {
+        const used = new Set();
+        for (const field of block.querySelectorAll('[name="bot_id"]')) {
+          const id = field.value.trim();
+          const bot = bots.find((item) => item.id === id);
+          field.setCustomValidity(!id ? "请填写机器人 ID。" : used.has(id) ? "此机器人已有设置，请修改原有条目。" : "");
+          if (id) used.add(id);
+          const row = field.closest(".instance-row");
+          row.querySelector(".bot-adapter").textContent = bot?.name || (id ? "未连接" : "请选择机器人");
+          for (const key of ["forward_mode", "bot_name", "text_format"]) {
+            const input = row.querySelector('[name="' + key + '"]');
+            const onebot = bot?.name === "aiocqhttp";
+            input.closest("label").classList.toggle("hidden", !!bot && (key === "text_format" ? onebot : !onebot));
+          }
+        }
+      };
       const addRow = (entry) => {
         const row = element(block, "div", "instance-row");
+        const bar = element(row, "div", "bot-bar");
+        element(bar, "span", "bot-adapter");
         entry.__template_key = "instance";
         renderFields(row, meta.templates.instance.items, entry);
-        const remove = element(row, "button", "btn small", "删除此实例");
+        row.querySelector('[name="bot_id"]').addEventListener("input", refresh);
+        const remove = element(bar, "button", "btn small", "移除设置");
         remove.type = "button";
         remove.onclick = () => {
           entries.splice(entries.indexOf(entry), 1);
           row.remove();
+          refresh();
         };
       };
       entries.forEach(addRow);
+      refresh();
       add.onclick = () => {
-        const entry = {};
+        const entry = { bot_id: "" };
         entries.push(entry);
         addRow(entry);
-        block.lastChild.querySelector("input").focus();
+        refresh();
+        block.lastChild.querySelector('[name="bot_id"]').focus();
       };
       continue;
     }
@@ -665,9 +691,13 @@ function renderFields(parent, items, values) {
       } else if (key === "push_time") {
         input.type = "time";
         input.required = true;
-      } else if (key === "session" || key === "image_template") {
-        input.setAttribute("list", key === "session" ? "session-list" : "template-list");
-        input.required = key === "session";
+      } else if (key === "bot_id") {
+        input.setAttribute("list", "bot-list");
+        input.placeholder = "选择或填写机器人 ID";
+        input.pattern = "[^:!]+";
+        input.required = true;
+      } else if (key === "image_template") {
+        input.setAttribute("list", "template-list");
       } else if (meta._special === "select_provider") {
         input.placeholder = "提供商 ID";
       }

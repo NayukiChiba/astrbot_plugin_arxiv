@@ -100,9 +100,7 @@ async def test_onebot_and_plain_qq_instance_keep_text_help():
         {
             "platform_config": {
                 "qqofficial": {"text_format": "markdown"},
-                "instances": [
-                    {"session": "bot:GroupMessage:1", "text_format": "plain"}
-                ],
+                "instances": [{"bot_id": "bot", "text_format": "plain"}],
             }
         },
     )
