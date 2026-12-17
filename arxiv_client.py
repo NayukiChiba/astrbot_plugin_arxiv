@@ -61,33 +61,27 @@ ARXIV_CATEGORIES: dict[str, str] = {
 }
 
 
-def extractArxivId(inputStr: str) -> str:
-    """从用户输入中提取 arXiv ID，支持直接 ID 和 URL 两种形式。
+# Accept paper links in prose, including legacy archive/number IDs. Never
+# interpret a bare number, a lookalike domain or a longer path as a chat link.
+ARXIV_LINK = re.compile(
+    r"(?ai)(?<![\w./@-])(?:https?://)?(?:[\w-]+\.)?arxiv\.org/"
+    r"(?:abs|pdf|html|format|src|e-print)/"
+    r"(?P<id>(?:\d{4}\.\d{4,5}|[a-z][a-z.-]*/\d{7})(?:v[1-9]\d*)?)"
+    r"(?:\.pdf)?/?(?![\w/-]|\.\w)"
+)
 
-    支持格式:
-    - 直接 ID: 2501.12345, 2501.12345v1, cs/0601001
-    - abs 链接: https://arxiv.org/abs/2501.12345
-    - pdf 链接: https://arxiv.org/pdf/2501.12345.pdf
+
+def extractArxivId(inputStr: str) -> str:
+    """Extract the first linked paper ID or keep a manually entered ID.
 
     Args:
-        inputStr: 用户输入的 arXiv ID 或 URL。
+        inputStr: An arXiv ID or text containing a paper URL.
 
     Returns:
-        提取的 arXiv ID，如果无法识别则返回去除首尾空白后的原始输入。
+        The paper ID including its version, or the trimmed input.
     """
-    inputStr = inputStr.strip()
-
-    # 匹配 arxiv.org/abs/ 或 arxiv.org/pdf/ 链接
-    m = re.search(r"arxiv\.org/(?:abs|pdf)/([^/\s?#]+)", inputStr)
-    if m:
-        rawId = m.group(1)
-        # 去掉可能的 .pdf 后缀
-        if rawId.endswith(".pdf"):
-            rawId = rawId[:-4]
-        return rawId
-
-    # 已经是纯 ID 格式，直接返回
-    return inputStr
+    match = ARXIV_LINK.search(inputStr)
+    return match["id"] if match else inputStr.strip()
 
 
 @dataclass
