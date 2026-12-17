@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from astrbot.api import logger
 
-from . import arxiv_client, formatter, image_render
+from . import arxiv_client, formatter, image_render, pdf_handler
 from .send_options import SendOptions
 
 try:
@@ -217,19 +217,38 @@ class ArxivWebAPI:
             return error_response("values 必须是对象")
 
         plugin = self.plugin
-        plugin.config[group] = {**plugin.config.get(group, {}), **values}
+        previous = plugin.config.get(group, {})
+        plugin.config[group] = {**previous, **values}
         try:
             plugin.config.save_config()
         except Exception as e:
-            logger.exception("WebUI 保存配置失败。")
+            plugin.config[group] = previous
+            logger.exception("Failed to save arXiv settings.")
             return error_response(f"保存配置失败: {e}", status_code=500)
 
-        # 定时推送配置变更后重注册定时任务
-        if group == "push_config":
+        if group == "arxiv_config" and previous.get(
+            "pdf_mirrors"
+        ) != plugin._arxiv_cfg.get("pdf_mirrors"):
+            plugin._bestMirror = await pdf_handler.pickBestMirror(
+                plugin._arxiv_cfg.get("pdf_mirrors", [])
+            )
+        if group == "push_config" and plugin._history:
+            plugin._history.retention_days = plugin._push_cfg.get(
+                "history_retention_days", 30
+            )
+        if group == "storage_config" and plugin._paper_store:
+            plugin._paper_store.retention_days = plugin._storage_cfg.get(
+                "paper_retention_days", 7
+            )
+        if group == "push_config" and any(
+            previous.get(k) != plugin._push_cfg.get(k)
+            for k in ("push_time", "push_timezone")
+        ):
             try:
                 await plugin._register_cron_job()
             except Exception:
-                logger.exception("重注册定时任务失败。")
+                logger.exception("Failed to reschedule arXiv push.")
+                return error_response("配置已保存，但推送任务注册失败", status_code=500)
         # 关闭存储时清空论文库
         if group == "storage_config" and not values.get("store_papers", True):
             if plugin._paper_store:

@@ -16,7 +16,7 @@ class SentHistory:
 
     def __init__(self, data_dir: Path, retention_days: int = 30) -> None:
         self._file = data_dir / "sent_history.json"
-        self._retention_days = retention_days
+        self.retention_days = retention_days
         # 数据结构: {session_id: {paper_id: timestamp}}
         self._data: dict[str, dict[str, float]] = {}
         self._load()
@@ -65,7 +65,7 @@ class SentHistory:
 
     def cleanup_old(self) -> int:
         """清理超过保留天数的旧记录，返回清理数量。"""
-        cutoff = time.time() - self._retention_days * 86400
+        cutoff = time.time() - self.retention_days * 86400
         removed = 0
         for session in list(self._data.keys()):
             old_ids = [pid for pid, ts in self._data[session].items() if ts < cutoff]
