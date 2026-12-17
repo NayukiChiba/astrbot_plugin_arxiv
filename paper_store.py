@@ -35,7 +35,7 @@ class PaperStore:
     def __init__(self, data_dir: Path, retention_days: int = 30) -> None:
         self._dir = data_dir / "papers"
         self._file = data_dir / "sent_papers.json"
-        self._retention_days = retention_days
+        self.retention_days = retention_days
         # 数据结构: {arxiv_id: {元数据..., sent_at, sessions, pdf_file}}
         self._data: dict[str, dict[str, Any]] = {}
         self._load()
@@ -279,7 +279,7 @@ class PaperStore:
 
     def cleanup_old(self) -> int:
         """清理超过保留天数的记录与不再被引用的旧文件，返回清理数量。"""
-        cutoff = time.time() - self._retention_days * 86400
+        cutoff = time.time() - self.retention_days * 86400
         removed = 0
         for arxiv_id in list(self._data.keys()):
             if self._data[arxiv_id].get("sent_at", 0) < cutoff:
