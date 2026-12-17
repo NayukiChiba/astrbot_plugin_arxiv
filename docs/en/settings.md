@@ -15,12 +15,18 @@ On AstrBot 4.23.0, open **ArXiv Paper Pusher** in the installed plugins list. Co
 ## QQ Official help menu
 
 1. Connect your bot through [WebSocket](https://docs.astrbot.app/platform/qqofficial/websockets.html) or [Webhook](https://docs.astrbot.app/platform/qqofficial/webhook.html).
-2. Under **消息展示与平台适配 → 平台 · QQ 官方机器人**, set **文本格式** to Markdown and save. Check that any instance override inherits this setting or selects Markdown.
-3. Send `/arxiv help` in a private chat or group. Mention the bot if the group requires it. Select **搜索论文** or **按 ID 获取**, complete the command in the QQ composer with keywords, a paper ID or a URL, and send.
+2. Keep **消息展示与机器人适配 → 全局默认 → 文本格式** on **自动**, or select Markdown for a specific bot under **按机器人设置**.
+3. Send `/arxiv help` in a private chat or group. Mention the bot if the group requires it.
 
-The keyboard sends **最新论文**, **学科分类** and **插件状态** directly in private chats. In groups, confirm before sending. Subscription changes still require manual commands. AstrBot checks permissions when each command arrives.
+| Buttons | What happens |
+| --- | --- |
+| 搜索论文, 按 ID 获取 | Enter keywords, a paper ID or a link in the QQ composer and send. |
+| 最新论文, 学科分类, 插件状态 | Send directly in private chats or confirm in groups. Categories and status also offer a shortcut to the main menu. |
+| 加入推送, 退出推送 | Review and send the command to subscribe or unsubscribe the current chat. |
 
-QQ restricts [custom keyboards](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html). If QQ rejects the keyboard, the bot tries [editable Markdown commands](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html). Tap one to fill the composer and confirm. If QQ rejects both, the bot returns text help. Plain-text QQ instances, QQ guild channels and OneBot v11 retain text help.
+Try `/arxiv search attention 2` or `/arxiv latest`. Each result offers **获取 PDF**, **继续搜索** and **主菜单**. The PDF button sends `/arxiv get` with that paper’s ID and version, directly in private chats or after confirmation in groups. Turning off **发送内容 → 附带 PDF 文件** changes the label to **获取详情**. AstrBot checks permissions for each command.
+
+QQ restricts [custom keyboards](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html). If QQ rejects the keyboard, the bot tries [editable Markdown commands](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html). Tap one to fill the composer and confirm. If QQ rejects both, the bot shows text commands. Plain-text QQ bots, QQ guild channels and OneBot v11 retain text commands.
 
 ## Reading and sending papers
 
@@ -37,20 +43,24 @@ Use the moon or sun icon to switch themes. On narrow screens the paper details a
 | 论文获取 · Paper selection | Latest papers and scheduled pushes match any listed category and any listed keyword. Empty lists add no restriction. Keyword searches use the supplied query only. |
 | 定时推送 · Schedule | All destinations share the schedule, time zone and paper selection. Each chat has its own delivery history. Deduplication happens after fetching the requested number of papers. |
 | 发送内容 · Content | Select the abstract, AI summary, first page and PDF attachment. Search and latest commands only show metadata and an optional abstract. |
-| 消息展示与平台适配 · Presentation | Configure cards, templates, text formatting, abstract images and merged forwarding. |
+| 消息展示与机器人适配 · Presentation | Configure cards, templates, text formatting, abstract images and merged forwarding. |
 | AI 处理 · AI processing | Select translation and summary models and customize the summary prompt. The model can use a temporary first-page image even when sending that image is disabled. |
 | 网络与 PDF 处理 · Network and PDF | Set timeouts, mirrors, size limit and DPI. A PDF over the limit is skipped along with the attachment, screenshot and summary. |
 | 论文库存储 · Library | Choose how long to keep papers. Disabling storage and saving clears the library. Delivery history is kept separately. |
 
-## Use cards for QQ with one exception
+## Configure two bots on the same platform
 
-1. Under **消息展示与平台适配 → 全局默认**, turn off full-paper cards.
-2. Set **平台 · QQ 官方机器人 → 消息形式** to **整篇卡片**. This applies to both official QQ connections and webhooks. Cards require the AstrBot text-to-image service.
-3. Under **机器人实例覆盖**, add an instance, select any chat on that bot and choose **文本**. This applies to **all chats on that bot**. Leave the other fields on **继承上级** to inherit their values.
-4. Save and run `/arxiv status` in a target chat. Manual sends and resends can override individual fields without changing saved settings.
+1. Send `/arxiv status` to each aiocqhttp bot and note its AstrBot ID. You can also find these IDs under **机器人** in AstrBot.
+2. In **设置 → 消息展示与机器人适配 → 按机器人设置**, select **添加机器人**. Select or enter the first ID, such as `napcat_lab`. Choose **整篇卡片**, enable **合并转发** and set a forwarding nickname. Cards require the AstrBot text-to-image service.
+3. Add `napcat_news`, choose **文本** and **逐条发送**, then save. Send `/arxiv status` to each bot to check the results.
+4. Each entry applies to **all chats on that bot**. Scheduled subscriptions remain specific to each chat.
 
-Each field uses the first applicable value from the current send, bot instance, platform type and global defaults. Blank template names and forwarding nicknames inherit their parent values. A card includes the abstract when enabled and suppresses a separate abstract image. Only aiocqhttp supports merged forwarding, and its text messages always use plain text.
+![Separate settings for two aiocqhttp bots](../images/bots.png)
+
+Each field uses the first applicable value from the current send, bot settings and global defaults. Manual sends and resends can override individual fields without changing saved settings. Cards include the abstract when enabled and suppress a separate abstract image. Only aiocqhttp supports merged forwarding, and its text messages always use plain text.
 
 ## Upgrading
 
-On load, the plugin moves mirrors, timeout, PDF size and DPI into network settings. Abstract images, cards and templates move to presentation defaults. The summary switch moves to content, while model settings and prompts stay under AI processing. Existing instance forwarding choices remain explicit until you select inheritance.
+On load, the plugin copies earlier platform settings to the existing bots on each adapter. It combines previous chat entries by bot ID and preserves explicit overrides. New bots use global defaults.
+
+On load, the plugin moves mirrors, timeout, PDF size and DPI into network settings. Abstract images, cards and templates move to presentation defaults. The summary switch moves to content, while model settings and prompts stay under AI processing.
