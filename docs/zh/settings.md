@@ -36,7 +36,7 @@ QQ 对[自定义键盘](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/me
 
 ## 预览论文卡片
 
-内置四款模板，从左到右依次为简约（`minimal`）、arXiv 原站（`arxiv`）、日出山脊（`default`）和 AstrBot（`astrbot`）。4.23.0 用户可以直接在插件配置中填写括号里的名称。
+内置四款模板，从左到右依次为简约（`minimal`）、arXiv 原站（`arxiv`，默认）、日出山脊（`sunrise`）和 AstrBot（`astrbot`）。4.23.0 用户可以直接在插件配置中填写括号里的名称。
 
 ![四款模板和选择状态](../images/template-picker.png)
 
@@ -47,7 +47,7 @@ QQ 对[自定义键盘](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/me
 
 ![默认论文卡片示例](../images/paper-card.jpg)
 
-重载插件会更新未经修改的旧版默认模板。如果你改过 `default.html`，可将它改名保存后重载，插件会补齐新的默认模板。
+重载后，旧版内置模板名 `default` 自动迁移为 `arxiv`。如果你修改过 `default.html`，插件会保留该文件和对应设置。要继续使用日出山脊，请选择 `sunrise`。这次升级不会改变是否按图发送。
 
 ## 七个分组
 
