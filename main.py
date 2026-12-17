@@ -26,6 +26,7 @@ from . import (
     llm_service,
     pdf_handler,
     qq_help,
+    settings as bot_settings,
     text_render,
 )
 from .arxiv_client import extractArxivId
@@ -40,12 +41,6 @@ from .send_options import (
 
 # 定时任务在 AstrBot 数据库中的唯一名称，用于去重
 _CRON_JOB_NAME = "arxiv_daily_push"
-_QQ_OFFICIAL_PLATFORMS = {
-    "qq_official",
-    "qq_official_webhook",
-    "qqofficial",
-    "qqofficial_webhook",
-}
 
 
 def _normalize_text_format(fmt: str) -> str:
@@ -131,33 +126,9 @@ class ArxivPlugin(Star):
         return self._storage_cfg.get("store_papers", True)
 
     def _platform_settings(self, platform_name: str, platform_id: str = "") -> dict:
-        """Resolve defaults and overrides by bot ID, then enforce adapter limits."""
-        settings = dict(self._platform_cfg.get("default", {}))
-        for entry in self._platform_cfg.get("instances", []):
-            if not platform_id or entry.get("bot_id") != platform_id:
-                continue
-            for field in ("image_template", "bot_name"):
-                if entry.get(field):
-                    settings[field] = entry[field]
-            if entry.get("text_format") in ("plain", "markdown"):
-                settings["text_format"] = entry["text_format"]
-            if entry.get("display_mode") in ("text", "card"):
-                settings["send_as_image"] = entry["display_mode"] == "card"
-            if entry.get("abstract_display") in ("text", "image"):
-                settings["abstract_as_image"] = entry["abstract_display"] == "image"
-            if entry.get("forward_mode") in ("on", "off"):
-                settings["use_forward"] = entry["forward_mode"] == "on"
-
-        if settings.get("text_format", "auto") == "auto":
-            settings["text_format"] = (
-                "markdown" if platform_name in _QQ_OFFICIAL_PLATFORMS else "plain"
-            )
-        if platform_name == "aiocqhttp":
-            settings["text_format"] = "plain"
-            settings.setdefault("use_forward", False)
-        else:
-            settings["use_forward"] = False
-        return settings
+        return bot_settings.resolve_bot_settings(
+            self._platform_cfg, platform_name, platform_id
+        )
 
     def _settings_for_event(self, event: AstrMessageEvent) -> dict:
         """获取事件所属平台实例的生效发送设置。"""
@@ -168,7 +139,9 @@ class ArxivPlugin(Star):
 
     def _settings_for_session(self, session: str, text_format: str = "auto") -> dict:
         """Resolve the instance and apply any permitted one-time text format."""
-        name = self._resolve_platform_name(session) if session else ""
+        name = (
+            bot_settings.resolve_platform_name(self.context, session) if session else ""
+        )
         settings = self._platform_settings(name, session.split(":", 1)[0])
         if name != "aiocqhttp" and text_format in ("plain", "markdown"):
             settings["text_format"] = text_format
@@ -190,134 +163,9 @@ class ArxivPlugin(Star):
     # ── 配置迁移 ─────────────────────────────────────────────
 
     def _migrate_config(self) -> None:
-        """Move legacy values before initializing services.
-
-        AstrBot removes unknown fields before loading the plugin. Hidden schema
-        fields with null defaults distinguish absent keys from explicit False.
-        """
-        platform = self.config.setdefault("platform_config", {})
-        defaults = platform.setdefault("default", {})
-        send = self.config.setdefault("send_config", {})
-        network = self.config.setdefault("network_config", {})
-        moved = False
-        for source, target, keys in (
-            (self._arxiv_cfg, network, ("pdf_mirrors", "timeout_seconds")),
-            (send, network, ("screenshot_dpi", "max_pdf_size_mb")),
-            (self._llm_cfg, send, ("llm_summarize",)),
-            (platform, defaults, ("send_as_image", "image_template")),
-            (
-                send,
-                defaults,
-                ("send_as_image", "image_template", "abstract_as_image", "text_format"),
-            ),
-            (send, platform.setdefault("aiocqhttp", {}), ("use_forward", "bot_name")),
-            (
-                send,
-                self.config.setdefault("push_config", {}),
-                (
-                    "push_time",
-                    "push_timezone",
-                    "target_sessions",
-                    "history_retention_days",
-                ),
-            ),
-            (
-                send,
-                self.config.setdefault("storage_config", {}),
-                ("store_papers", "paper_retention_days"),
-            ),
-        ):
-            for key in keys:
-                value = source.pop(key, None)
-                if value is None or (key == "text_format" and value == "auto"):
-                    continue
-                target[key] = value
-                moved = True
-
-        if self._migrate_bot_settings(platform):
-            moved = True
-
-        # A remaining default.html belongs to the user, so keep its references.
-        legacy = self._data_dir / "templates" / "default.html"
-        if not legacy.exists() and not legacy.is_symlink():
-            for layer in (defaults, *platform["instances"]):
-                if layer.get("image_template") == "default":
-                    layer["image_template"] = image_render.DEFAULT_TEMPLATE_NAME
-                    moved = True
-
-        if moved and hasattr(self.config, "save_config"):
-            self.config.save_config()
-            logger.info("Migrated arXiv plugin configuration.")
-
-    def _migrate_bot_settings(self, platform: dict) -> bool:
-        """Snapshot legacy adapter settings for existing bots, including offline bots."""
-        previous = platform.get("instances", [])
-        entries = {}
-        for row in previous:
-            bot_id = (
-                row.get("bot_id") or (row.get("session") or "").split(":", 1)[0]
-            ).strip()
-            if not bot_id:
-                continue
-            # Old configurations could have several chat rows for a single bot.
-            entry = entries.setdefault(
-                bot_id, {"__template_key": "instance", "bot_id": bot_id}
-            )
-            for key, value in row.items():
-                if key in ("session", "bot_id", "__template_key"):
-                    continue
-                if key == "use_forward":
-                    key, value = "forward_mode", "on" if value else "off"
-                if key not in entry or value not in ("inherit", "", None):
-                    entry[key] = value
-
-        old = {}
-        for key in ("aiocqhttp", "qqofficial"):
-            layer = platform.pop(key, None) or {}
-            old[key] = {
-                k: v for k, v in layer.items() if v not in (None, "", "inherit")
-            }
-        if any(old.values()):
-            defaults = platform["default"]
-            if (
-                defaults.get("text_format") == "plain"
-                and old["qqofficial"].get("text_format") == "markdown"
-            ):
-                defaults["text_format"] = "auto"
-
-            # Plugins can initialize before AstrBot starts the adapters.
-            manager = getattr(self.context, "platform_manager", None)
-            bots = {
-                item["id"]: item["type"]
-                for item in getattr(manager, "platforms_config", [])
-                if item.get("id") and item.get("type")
-            }
-            for instance in getattr(manager, "platform_insts", []):
-                meta = instance.meta()
-                bots[meta.id] = meta.name
-            for bot_id, name in bots.items():
-                key = "qqofficial" if name in _QQ_OFFICIAL_PLATFORMS else name
-                layer = old.get(key, {}).copy()
-                if layer.pop("use_forward", False):
-                    layer["forward_mode"] = "on"
-                if layer.get("bot_name") == "ArXiv Bot":
-                    layer.pop("bot_name")
-                if (
-                    layer.get("text_format") == "markdown"
-                    and defaults.get("text_format", "auto") == "auto"
-                ):
-                    layer.pop("text_format")
-                if not layer:
-                    continue
-                entry = entries.setdefault(
-                    bot_id, {"__template_key": "instance", "bot_id": bot_id}
-                )
-                for field, value in layer.items():
-                    if entry.get(field) in (None, "", "inherit"):
-                        entry[field] = value
-
-        platform["instances"] = list(entries.values())
-        return bool(any(old.values()) or previous != platform["instances"])
+        bot_settings.migrate_config(
+            self.config, self.context, self._data_dir / "templates"
+        )
 
     # ── 生命周期 ──────────────────────────────────────────────
 
@@ -608,22 +456,6 @@ class ArxivPlugin(Star):
         mer.chain = chain.chain
         mer.use_t2i_ = False
         return mer
-
-    def _resolve_platform_name(self, umo: str) -> str:
-        """从 UMO 解析平台类型名（如 aiocqhttp、qq_official_webhook）。
-
-        UMO 第一段是平台实例 ID（可被用户改名），优先通过
-        context.get_platform_inst 反查平台类型；反查失败时直接返回该 ID。
-        """
-        platform_id = umo.split(":", 1)[0]
-        try:
-            inst = self.context.get_platform_inst(platform_id)
-            name = inst.meta().name if inst else ""
-            if name:
-                return name
-        except Exception:
-            logger.debug("反查平台类型失败: %s", platform_id)
-        return platform_id
 
     @staticmethod
     def _send_options(settings: dict) -> SendOptions:
@@ -1036,7 +868,7 @@ class ArxivPlugin(Star):
 
     def _use_qq_buttons(self, event: AstrMessageEvent, settings: dict) -> bool:
         return (
-            event.get_platform_name() in _QQ_OFFICIAL_PLATFORMS
+            event.get_platform_name() in bot_settings.QQ_OFFICIAL_PLATFORMS
             and settings.get("text_format", "markdown") == "markdown"
         )
 
@@ -1109,7 +941,7 @@ class ArxivPlugin(Star):
     @arxiv_group.command("help")
     async def cmd_help(self, event: AstrMessageEvent):
         """显示帮助信息。"""
-        official = event.get_platform_name() in _QQ_OFFICIAL_PLATFORMS
+        official = event.get_platform_name() in bot_settings.QQ_OFFICIAL_PLATFORMS
         if official and self._use_qq_buttons(event, self._settings_for_event(event)):
             content = (
                 "## arXiv 论文助手\n"
