@@ -15,6 +15,7 @@ from astrbot.api.platform import (
     PlatformMetadata,
 )
 
+from .. import arxiv_client
 from ..main import ArxivPlugin
 
 
@@ -67,6 +68,8 @@ async def test_qq_help_keeps_search_and_get_editable(platform, private):
         "/arxiv latest": private,
         "/arxiv categories": private,
         "/arxiv status": private,
+        "/arxiv add_session": False,
+        "/arxiv remove_session": False,
     }
 
 
@@ -108,3 +111,30 @@ async def test_onebot_and_plain_qq_instance_keep_text_help():
         (text,) = [r async for r in plugin.cmd_help(event)]
         assert "/arxiv latest" in text.chain[0].text
     assert not requests
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("latest", [False, True])
+async def test_result_buttons_keep_paper_id_and_reply_sequence(monkeypatch, latest):
+    ids = ["1706.03762v7", "hep-th/9901001v2"]
+
+    async def papers(*args, **kwargs):
+        return [arxiv_client.ArxivPaper(arxiv_id=i, title=i) for i in ids]
+
+    monkeypatch.setattr(arxiv_client, "search_papers", papers)
+    monkeypatch.setattr(arxiv_client, "get_latest_papers", papers)
+    plugin = ArxivPlugin(None, {})
+    requests = []
+    event = _event("qq_official", requests, private=True)
+    replies = (
+        plugin.cmd_latest(event) if latest else plugin.cmd_search(event, "attention 2")
+    )
+    assert not [r async for r in replies]
+    assert [r["msg_seq"] for r in requests] == [1, 2]
+    for paper_id, payload in zip(ids, requests, strict=True):
+        text = payload["markdown"]["content"]
+        assert paper_id in text and "/arxiv get" not in text
+        button = payload["keyboard"]["content"]["rows"][0]["buttons"][0]
+        assert button["render_data"]["label"] == "获取 PDF"
+        assert button["action"]["data"] == f"/arxiv get {paper_id}"
+        assert button["action"]["enter"]
