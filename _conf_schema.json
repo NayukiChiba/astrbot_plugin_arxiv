@@ -23,6 +23,12 @@
         "default": 1,
         "hint": "定时推送先获取这些论文，再按会话去重。搜索指令可单独指定篇数。"
       },
+      "auto_fetch_links": {
+        "description": "自动获取 arXiv 链接",
+        "type": "bool",
+        "default": true,
+        "hint": "在群聊和私聊中自动回复论文，无需指令或 @。同一条消息中相同 ID 只获取一次。沿用 /arxiv get 的发送设置，可能下载 PDF 或调用模型。"
+      },
       "pdf_mirrors": {
         "type": "list",
         "default": null,

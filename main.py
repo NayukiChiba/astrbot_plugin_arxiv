@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from pathlib import Path
 
@@ -79,6 +80,7 @@ class ArxivPlugin(Star):
         self._paper_store: PaperStore | None = None
         self._cron_job_id: str = ""
         self._bestMirror: str = ""
+        self._chat_lookup_lock = asyncio.Lock()
 
     # ── 便捷配置访问 ──────────────────────────────────────────
 
@@ -1017,6 +1019,7 @@ class ArxivPlugin(Star):
         """显示帮助信息。"""
         lines = [
             "📖 ArXiv 插件帮助",
+            "在「论文获取」开启自动获取后，直接发送 arXiv 论文链接即可，无需 @。",
             "",
             "可用指令：",
             "  /arxiv help — 显示本帮助信息",
@@ -1098,6 +1101,38 @@ class ArxivPlugin(Star):
                 yield self._make_result(chain)
         logger.info("搜索 '%s' 结果已发送。", query)
 
+    @filter.event_message_type(
+        filter.EventMessageType.GROUP_MESSAGE | filter.EventMessageType.PRIVATE_MESSAGE
+    )
+    @filter.regex(arxiv_client.ARXIV_LINK.pattern)
+    async def on_arxiv_link(self, event: AstrMessageEvent):
+        """Automatically reply to paper links shared in a group or private chat.
+
+        Args:
+            event: The incoming chat message.
+
+        Yields:
+            The same paper results as an explicit lookup, in link order.
+        """
+        if not self._arxiv_cfg.get("auto_fetch_links", True):
+            return
+        sender = event.get_sender_id()
+        if sender and sender == str(event.get_self_id()):
+            return
+        # AstrBot has already resolved commands, including aliases and custom
+        # wake prefixes, before invoking any of the matching handlers.
+        if event.get_extra("handlers_parsed_params"):
+            return
+
+        # Two bots in the same group must not keep expanding each other's replies.
+        text = event.get_message_str().strip()
+        if text.removeprefix("## ").startswith(formatter.PAPER_HEADER):
+            return
+        ids = arxiv_client.ARXIV_LINK.findall(text)
+        for arxiv_id in dict.fromkeys(ids):
+            async for result in self._reply_with_paper(event, arxiv_id):
+                yield result
+
     @arxiv_group.command("get")
     async def cmd_get(
         self, event: AstrMessageEvent, arxiv_id: GreedyStr = GreedyStr("")
@@ -1116,22 +1151,26 @@ class ArxivPlugin(Star):
             )
             return
 
-        # 从用户输入中提取 arXiv ID（支持直接 ID 和 URL 两种形式）
         arxiv_id = extractArxivId(arxiv_id)
-        logger.info("收到 get 请求: '%s'", arxiv_id)
-        timeout = self._network_cfg.get("timeout_seconds", 30)
-
         yield event.plain_result(f"🔍 开始获取 {arxiv_id}，请稍候...")
+        async for result in self._reply_with_paper(event, arxiv_id):
+            yield result
 
+    async def _reply_with_paper(self, event: AstrMessageEvent, arxiv_id: str):
+        """Use the same fetch, formatting and delivery settings for both entry points."""
+        timeout = self._network_cfg.get("timeout_seconds", 30)
         try:
-            paper = await arxiv_client.get_paper_by_id(arxiv_id, timeout=timeout)
+            # The client waits after each request. Keep this interval effective
+            # across simultaneous chats without locking PDF or model processing.
+            async with self._chat_lookup_lock:
+                paper = await arxiv_client.get_paper_by_id(arxiv_id, timeout=timeout)
         except TimeoutError:
-            logger.exception("获取论文 '%s' 超时。", arxiv_id)
-            yield event.plain_result("❌ 请求超时，请检查网络连接后重试。")
+            logger.exception("Timed out fetching paper %s", arxiv_id)
+            yield event.plain_result(f"❌ 获取 {arxiv_id} 超时，请稍后重试。")
             return
         except Exception:
-            logger.exception("获取论文 '%s' 失败。", arxiv_id)
-            yield event.plain_result("❌ 获取论文失败，请稍后重试。")
+            logger.exception("Failed to fetch paper %s", arxiv_id)
+            yield event.plain_result(f"❌ 获取 {arxiv_id} 失败，请稍后重试。")
             return
 
         if paper is None:
@@ -1243,6 +1282,7 @@ class ArxivPlugin(Star):
             f"📚 学科分类: {', '.join(categories) or '未配置'}",
             f"🏷️ 关键词: {', '.join(tags) or '无'}",
             f"📄 每次推送: {max_results} 篇",
+            f"🔗 自动获取 arXiv 链接: {'开启' if self._arxiv_cfg.get('auto_fetch_links', True) else '关闭'}",
             f"⏰ 推送时间: {push_time} ({timezone})",
             f"🎯 目标会话: {len(targets)} 个",
             f"📨 发送模式: {mode_display}（当前平台）",
