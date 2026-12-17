@@ -17,6 +17,7 @@ const state = {
   fetchedPapers: [],
   selectedIndex: -1,
   preview: null,
+  previewRequest: null,
   previewTab: "plain",
   detailId: null,
   detail: null,
@@ -69,10 +70,24 @@ async function loadOverview() {
     .map((s) => `<option value="${escapeHtml(s)}"></option>`)
     .join("");
 
-  // 卡片模板候选列表
-  $("template-list").innerHTML = (res.templates || [])
-    .map((t) => `<option value="${escapeHtml(t)}"></option>`)
-    .join("");
+  for (const prefix of ["send", "detail"]) {
+    const id = prefix + "-template";
+    const picker = $(prefix + "-picker");
+    const current = $(id)?.value || "";
+    const select = renderTemplatePicker(picker, current, "跟随机器人", (value) => {
+      $(prefix + "-as-image").value = value ? "true" : "auto";
+      if (prefix === "send") {
+        state.preview = null;
+        if (state.previewTab === "image") loadPreview();
+      } else {
+        state.detailPreview = null;
+        $("detail-preview-as-image").checked = true;
+        renderDetailPreview();
+      }
+    });
+    select.id = id;
+    element(picker, "small", "muted", "选择模板后本次按整篇卡片发送，发送成功后恢复跟随机器人。");
+  }
 
   const sessions = cfg.target_sessions?.length || 0;
   $("schedule-text").textContent = sessions
@@ -244,6 +259,7 @@ async function openDetail(arxivId) {
   // 重置发送预览状态，渲染卡片默认跟随当前按图发送配置
   state.detailPreview = null;
   state.detailPreviewTab = "plain";
+  moveTemplatePicker("detail", false);
   document.querySelectorAll(".pvtab").forEach((t) =>
     t.classList.toggle("active", t.dataset.pvtab === "plain")
   );
@@ -346,14 +362,18 @@ async function loadDetailPreview() {
   btn.disabled = true;
   btn.textContent = "渲染中…";
   try {
-    state.detailPreview = await bridge.apiPost("papers/preview", {
+    const detail = state.detail;
+    const template = $("detail-template").value;
+    const result = await bridge.apiPost("papers/preview", {
       arxiv_id: state.detailId,
       session: $("detail-session").value.trim(),
       send_abstract: optionalFlag("detail-send-abstract"),
       screenshot_pdf: optionalFlag("detail-screenshot"),
-      image_template: $("detail-template").value.trim() || undefined,
+      image_template: template || undefined,
       send_as_image: $("detail-preview-as-image").checked,
     });
+    if (detail !== state.detail || template !== $("detail-template").value) return;
+    state.detailPreview = result;
     renderDetailPreview();
     // 渲染出的卡片已持久化到论文库，更新「卡片图片」tab 可用性
     if (state.detailPreview.image_base64) {
@@ -470,6 +490,7 @@ function selectPaper(index) {
   $("preview-title").textContent = paper.title;
   $("preview-meta").textContent = [paper.arxiv_id, (paper.authors || []).join(", ")].filter(Boolean).join(" · ");
   state.previewTab = "plain";
+  moveTemplatePicker("send", false);
   document.querySelectorAll(".ptab").forEach((tab) =>
     tab.classList.toggle("active", tab.dataset.ptab === "plain")
   );
@@ -513,7 +534,14 @@ async function loadPreview() {
     toast("请先选择一篇论文");
     return;
   }
+  const request = Symbol();
+  state.previewRequest = request;
   const btn = $("btn-preview");
+  if (state.previewTab === "image") {
+    $("preview-image-wrap").classList.add("hidden");
+    $("preview-text").classList.remove("hidden");
+    $("preview-text").textContent = "正在渲染论文卡片…";
+  }
   btn.disabled = true;
   btn.textContent = "渲染中…";
   try {
@@ -524,14 +552,20 @@ async function loadPreview() {
       send_abstract: optionalFlag("send-abstract"),
       image_template: $("send-template").value.trim() || undefined,
     });
-    if (paper !== currentPaper()) return;
+    if (paper !== currentPaper() || state.previewRequest !== request) return;
     state.preview = preview;
     renderPreview();
   } catch (e) {
-    toast(`预览失败: ${e.message || e}`);
+    if (paper === currentPaper() && state.previewRequest === request) {
+      state.preview = { image_error: e.message || String(e) };
+      renderPreview();
+      toast(`预览失败: ${e.message || e}`);
+    }
   } finally {
-    btn.disabled = false;
-    btn.textContent = "预览样式";
+    if (state.previewRequest === request) {
+      btn.disabled = false;
+      btn.textContent = "预览样式";
+    }
   }
 }
 
@@ -563,6 +597,12 @@ async function sendPaper() {
     const form = $("send-session").closest(".send-form");
     form.querySelectorAll("select").forEach((select) => select.value = "auto");
     $("send-template").value = "";
+    state.preview = null;
+    if (state.previewTab === "image") {
+      $("preview-image-wrap").classList.add("hidden");
+      $("preview-text").classList.remove("hidden");
+      $("preview-text").textContent = "本次发送已完成，点击「预览样式」查看机器人当前模板。";
+    }
     toast(`发送成功，共 ${res.chains} 条消息`);
     await loadOverview();
     await loadLibrary();
@@ -598,6 +638,53 @@ function element(parent, tag, className, text = "") {
   node.textContent = text;
   parent.append(node);
   return node;
+}
+
+function renderTemplatePicker(picker, value, inherit, onChange) {
+  picker.replaceChildren();
+  const head = element(picker, "div", "template-head");
+  element(head, "span", "", "卡片模板");
+  const select = element(head, "select", "input");
+  select.setAttribute("aria-label", "卡片模板");
+  if (inherit) select.add(new Option(inherit, ""));
+  const grid = element(picker, "div", "template-grid");
+  const names = new Set(state.overview?.templates || []);
+  if (value) names.add(value);
+  for (const cover of $("card-covers").children) {
+    const name = cover.dataset.name;
+    const title = cover.alt;
+    names.delete(name);
+    select.add(new Option(title, name));
+    const button = element(grid, "button", "template-tile");
+    button.type = "button";
+    button.dataset.template = name;
+    const img = cover.cloneNode();
+    img.alt = "";
+    button.append(img);
+    element(button, "span", "", title);
+    button.onclick = () => {
+      select.value = name;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+  }
+  for (const name of names) select.add(new Option(name, name));
+  select.value = value || (inherit ? "" : "default");
+  const highlight = () => {
+    for (const tile of grid.children) {
+      tile.setAttribute("aria-pressed", String(tile.dataset.template === select.value));
+    }
+  };
+  highlight();
+  select.onchange = () => {
+    highlight();
+    onChange(select.value);
+  };
+  return select;
+}
+
+// The preview and the delivery form share one control and one selected value.
+function moveTemplatePicker(prefix, preview) {
+  $(prefix + (preview ? "-preview-slot" : "-options-slot")).append($(prefix + "-picker"));
 }
 
 function renderFields(parent, items, values) {
@@ -667,6 +754,15 @@ function renderFields(parent, items, values) {
       continue;
     }
 
+    if (key === "image_template") {
+      const picker = element(parent, "div", "template-picker");
+      const inherit = meta.default === "" ? "跟随全局" : "";
+      const select = renderTemplatePicker(picker, values[key] ?? meta.default, inherit,
+        (value) => { values[key] = value; });
+      select.name = key;
+      element(picker, "small", "muted", "仅在整篇卡片模式下生效。自定义模板可从上方列表选择。");
+      continue;
+    }
     const flag = meta.type === "bool";
     const list = meta.type === "list";
     const label = element(parent, "label", flag ? "toggle" : "");
@@ -696,8 +792,6 @@ function renderFields(parent, items, values) {
         input.placeholder = "选择或填写机器人 ID";
         input.pattern = "[^:!]+";
         input.required = true;
-      } else if (key === "image_template") {
-        input.setAttribute("list", "template-list");
       } else if (meta._special === "select_provider") {
         input.placeholder = "提供商 ID";
       }
@@ -834,6 +928,7 @@ async function resendDetail() {
     const form = $("detail-session").closest(".send-form");
     form.querySelectorAll("select").forEach((select) => select.value = "auto");
     $("detail-template").value = "";
+    state.detailPreview = null;
     toast(`重发成功，共 ${res.chains} 条消息`);
     await loadOverview();
     await loadLibrary();
@@ -872,6 +967,7 @@ function bindEvents() {
       document.querySelectorAll(".ptab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
       state.previewTab = tab.dataset.ptab;
+      moveTemplatePicker("send", state.previewTab === "image");
       if (state.previewTab === "image" && !state.preview?.image_base64) loadPreview();
       else if (state.preview) renderPreview();
       else loadPreview();
@@ -944,6 +1040,8 @@ function bindEvents() {
       document.querySelectorAll(".pvtab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
       state.detailPreviewTab = tab.dataset.pvtab;
+      moveTemplatePicker("detail", state.detailPreviewTab === "image");
+      if (state.detailPreviewTab === "image") $("detail-preview-as-image").checked = true;
       renderDetailPreview();
     });
   });
