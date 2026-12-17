@@ -1,0 +1,1 @@
+"""ArXiv plugin regression tests."""

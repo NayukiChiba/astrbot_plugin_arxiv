@@ -388,7 +388,7 @@ class ArxivWebAPI:
         if send_as_image:
             screenshot_b64 = ""
             shot = store.screenshot_path(arxiv_id)
-            if shot:
+            if shot and plugin._send_cfg.get("screenshot_pdf", True):
                 screenshot_b64 = base64.b64encode(shot.read_bytes()).decode("ascii")
             template_name = str(
                 body.get("image_template")

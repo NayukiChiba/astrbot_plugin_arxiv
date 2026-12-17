@@ -791,7 +791,7 @@ class ArxivPlugin(Star):
             abstract_text=abstract_text,
             abstract_zh=abstract_zh,
             summary_text=summary_text,
-            screenshot_path=screenshot_path,
+            screenshot_path=screenshot_path if screenshot_pdf else "",
             pdf_path_str=pdf_path_str,
             abstract_image_path=abstract_image_path,
             pdf_skip_reason=pdf_skip_reason,
