@@ -1,41 +1,50 @@
 {
   "arxiv_config": {
-    "description": "ArXiv 论文配置",
+    "description": "论文获取",
     "type": "object",
+    "hint": "学科和关键词用于最新论文与定时推送。关键词搜索只使用本次查询。",
     "items": {
       "categories": {
-        "description": "学科分类代码列表",
+        "description": "学科分类",
         "type": "list",
-        "hint": "arXiv 学科分类，如 cs.AI, cs.LG, math.CO。使用 /arxiv categories 查看所有可用分类。",
+        "hint": "每项一个代码，匹配任一分类。用 /arxiv categories 查看常用代码。",
         "default": ["cs.AI"]
       },
       "tags": {
-        "description": "关键词标签（模糊匹配）",
+        "description": "关键词",
         "type": "list",
-        "hint": "额外的关键词标签，用于模糊匹配论文内容。留空则仅按分类筛选。",
+        "hint": "匹配任一关键词，同时满足学科分类条件。留空则只按分类筛选。",
         "default": []
       },
       "max_results": {
-        "description": "每次推送/搜索的最大论文数量",
+        "description": "获取篇数",
         "type": "int",
-        "default": 1
+        "max": 20,
+        "default": 1,
+        "hint": "定时推送先获取这些论文，再按会话去重。搜索指令可单独指定篇数。"
+      },
+      "auto_fetch_links": {
+        "description": "自动获取 arXiv 链接",
+        "type": "bool",
+        "default": true,
+        "hint": "在群聊和私聊中自动回复论文，无需指令或 @。同一条消息中相同 ID 只获取一次。沿用 /arxiv get 的发送设置，可能下载 PDF 或调用模型。"
       },
       "pdf_mirrors": {
-        "description": "PDF 下载镜像站",
         "type": "list",
-        "hint": "arXiv PDF 下载镜像站列表。启动时自动测速，选择最快的节点。按优先级排列，也可手动排序。",
-        "default": ["https://arxiv.org", "https://cn.arxiv.org"]
+        "default": null,
+        "invisible": true
       },
       "timeout_seconds": {
-        "description": "HTTP 请求超时 (秒)",
         "type": "int",
-        "default": 30
+        "default": null,
+        "invisible": true
       }
     }
   },
-  "send_config": {
-    "description": "发送配置",
+  "push_config": {
+    "description": "定时推送",
     "type": "object",
+    "hint": "每日定时获取最新论文并推送到目标会话，自动去重已发送论文。",
     "items": {
       "push_time": {
         "description": "每日推送时间",
@@ -54,87 +63,277 @@
         "hint": "自动推送的目标会话列表。可通过 /arxiv add_session 指令快捷添加当前会话。",
         "default": []
       },
-      "use_forward": {
-        "description": "使用合并转发",
-        "type": "bool",
-        "hint": "开启后使用合并转发模式发送论文，关闭则逐条发送。合并转发需平台支持（如 QQ）。",
-        "default": false
-      },
-      "bot_name": {
-        "description": "机器人昵称（合并转发显示）",
-        "type": "string",
-        "default": "ArXiv Bot"
-      },
+      "history_retention_days": {
+        "description": "已发送记录保留天数",
+        "type": "int",
+        "hint": "超过此天数的发送记录将被自动清理，用于定时推送去重。",
+        "default": 30
+      }
+    }
+  },
+  "send_config": {
+    "description": "发送内容",
+    "type": "object",
+    "hint": "全局内容开关。搜索和最新论文指令仅返回基本信息与可选摘要，不下载 PDF。",
+    "items": {
       "send_abstract": {
         "description": "发送论文摘要",
         "type": "bool",
         "default": true
       },
-      "abstract_as_image": {
-        "description": "摘要渲染为图片",
+      "llm_summarize": {
+        "description": "发送 AI 总结",
         "type": "bool",
-        "hint": "开启后摘要单独渲染为长图片发送，关闭则以纯文本形式发送。",
-        "default": false
+        "default": false,
+        "hint": "下载 PDF，优先用首页截图生成总结。请在「AI 处理」中选择视觉模型。"
+      },
+      "screenshot_pdf": {
+        "description": "发送 PDF 首页截图",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后仍可生成供 AI 总结使用的临时截图，消息和卡片中均不展示。"
       },
       "attach_pdf": {
         "description": "附带 PDF 文件",
         "type": "bool",
         "default": true
       },
-      "screenshot_pdf": {
-        "description": "截图 PDF 首页",
+      "abstract_as_image": {
         "type": "bool",
-        "default": true
+        "default": null,
+        "invisible": true
       },
       "screenshot_dpi": {
-        "description": "截图 DPI",
         "type": "int",
-        "hint": "PDF 首页截图的渲染精度，建议 72~300。数值越高越清晰，文件越大。",
-        "default": 150
+        "default": null,
+        "invisible": true
       },
       "max_pdf_size_mb": {
-        "description": "PDF 最大体积限制 (MB)",
         "type": "int",
-        "hint": "超出此大小的 PDF 将被跳过。",
-        "default": 20
+        "default": null,
+        "invisible": true
+      },
+      "push_time": {
+        "type": "string",
+        "default": null,
+        "invisible": true
+      },
+      "push_timezone": {
+        "type": "string",
+        "default": null,
+        "invisible": true
+      },
+      "target_sessions": {
+        "type": "list",
+        "default": null,
+        "invisible": true
       },
       "history_retention_days": {
-        "description": "已发送记录保留天数",
         "type": "int",
-        "hint": "超过此天数的发送记录将被自动清理，用于去重。",
-        "default": 30
+        "default": null,
+        "invisible": true
+      },
+      "store_papers": {
+        "type": "bool",
+        "default": null,
+        "invisible": true
+      },
+      "paper_retention_days": {
+        "type": "int",
+        "default": null,
+        "invisible": true
+      },
+      "use_forward": {
+        "type": "bool",
+        "default": null,
+        "invisible": true
+      },
+      "bot_name": {
+        "type": "string",
+        "default": null,
+        "invisible": true
+      },
+      "text_format": {
+        "type": "string",
+        "default": null,
+        "invisible": true
+      },
+      "send_as_image": {
+        "type": "bool",
+        "default": null,
+        "invisible": true
+      },
+      "image_template": {
+        "type": "string",
+        "default": null,
+        "invisible": true
+      }
+    }
+  },
+  "platform_config": {
+    "description": "消息展示与机器人适配",
+    "type": "object",
+    "hint": "单次发送优先，其次为机器人设置，最后为全局默认。同一平台的不同机器人可独立配置。",
+    "items": {
+      "default": {
+        "description": "全局默认",
+        "type": "object",
+        "hint": "所有机器人共用，可按机器人逐项覆盖。",
+        "items": {
+          "send_as_image": {
+            "description": "整篇渲染为卡片",
+            "type": "bool",
+            "hint": "依赖 AstrBot 文转图服务。开启后摘要并入卡片，PDF 附件仍单独发送。",
+            "default": false
+          },
+          "image_template": {
+            "description": "卡片模板",
+            "type": "string",
+            "hint": "填写插件数据目录 templates/ 下的模板名，省略 .html。",
+            "default": "default"
+          },
+          "text_format": {
+            "description": "文本格式",
+            "type": "string",
+            "options": ["auto", "plain", "markdown"],
+            "labels": ["自动", "纯文本", "Markdown"],
+            "hint": "自动时 QQ 官方机器人使用 Markdown 和按钮，其他机器人使用纯文本。aiocqhttp 固定为纯文本。",
+            "default": "auto"
+          },
+          "abstract_as_image": {
+            "description": "文本模式下单独发送摘要图片",
+            "type": "bool",
+            "hint": "仅在发送摘要且未使用整篇卡片时生效。",
+            "default": false
+          }
+        }
+      },
+      "aiocqhttp": {
+        "type": "object",
+        "invisible": true,
+        "items": {
+          "display_mode": {"type": "string", "default": null},
+          "image_template": {"type": "string", "default": null},
+          "abstract_display": {"type": "string", "default": null},
+          "use_forward": {"type": "bool", "default": null},
+          "bot_name": {"type": "string", "default": null}
+        }
+      },
+      "qqofficial": {
+        "type": "object",
+        "invisible": true,
+        "items": {
+          "display_mode": {"type": "string", "default": null},
+          "image_template": {"type": "string", "default": null},
+          "abstract_display": {"type": "string", "default": null},
+          "text_format": {"type": "string", "default": null}
+        }
+      },
+      "instances": {
+        "description": "按机器人设置",
+        "type": "template_list",
+        "hint": "每个机器人只添加一次，设置对它的全部群聊和私聊生效。可发送 /arxiv status 查看机器人 ID。",
+        "default": [],
+        "templates": {
+          "instance": {
+            "name": "机器人实例",
+            "display_item": "bot_id",
+            "items": {
+              "bot_id": {
+                "type": "string",
+                "description": "机器人 ID",
+                "hint": "填写 AstrBot「机器人」中的实例 ID，例如 napcat_lab。",
+                "default": ""
+              },
+              "text_format": {
+                "description": "文本格式（aiocqhttp 固定为纯文本）",
+                "type": "string",
+                "options": ["inherit", "plain", "markdown"],
+                "labels": ["跟随全局", "纯文本", "Markdown"],
+                "default": "inherit"
+              },
+              "bot_name": {
+                "description": "合并转发昵称（仅 aiocqhttp）",
+                "type": "string",
+                "default": "",
+                "hint": "留空使用 ArXiv Bot。"
+              },
+              "display_mode": {
+                "description": "消息形式",
+                "type": "string",
+                "options": ["inherit", "text", "card"],
+                "labels": ["跟随全局", "文本", "整篇卡片"],
+                "default": "inherit"
+              },
+              "image_template": {
+                "description": "卡片模板",
+                "type": "string",
+                "default": "",
+                "hint": "留空跟随全局模板，填写文件名时省略 .html。"
+              },
+              "abstract_display": {
+                "description": "文本模式下的摘要",
+                "type": "string",
+                "options": ["inherit", "text", "image"],
+                "labels": ["跟随全局", "文字", "单独图片"],
+                "default": "inherit"
+              },
+              "forward_mode": {
+                "description": "合并转发（仅 aiocqhttp）",
+                "type": "string",
+                "options": ["inherit", "on", "off"],
+                "labels": ["默认逐条发送", "合并转发", "逐条发送"],
+                "default": "inherit"
+              }
+            }
+          }
+        }
+      },
+      "send_as_image": {
+        "type": "bool",
+        "default": null,
+        "invisible": true
+      },
+      "image_template": {
+        "type": "string",
+        "default": null,
+        "invisible": true
       }
     }
   },
   "llm_config": {
-    "description": "LLM 赋能配置",
+    "description": "AI 处理",
     "type": "object",
+    "hint": "控制摘要翻译和总结的生成方式。是否发送由「发送内容」决定。",
     "items": {
       "abstract_mode": {
         "description": "摘要处理方式",
         "type": "string",
         "options": ["original", "llm_chinese"],
-        "hint": "original: 保留英文原文; llm_chinese: 使用 LLM 翻译为中文。",
+        "labels": ["英文（原文）", "中文（LLM 翻译）"],
+        "hint": "仅在发送摘要时生效。",
         "default": "original"
       },
       "llm_summarize": {
-        "description": "使用 LLM 总结论文",
         "type": "bool",
-        "hint": "启用后将提取 PDF 文本并调用 LLM 生成中文总结。需要配置下方的 LLM 提供商。",
-        "default": false
+        "default": null,
+        "invisible": true
       },
       "translate_provider_id": {
-        "description": "摘要翻译 LLM 提供商（留空使用默认）",
+        "description": "摘要翻译模型",
         "type": "string",
         "_special": "select_provider",
-        "hint": "用于摘要翻译的 LLM 提供商，可使用小模型以节省成本。留空自动使用当前对话的默认提供商。",
-        "default": ""
+        "hint": "留空使用默认提供商。",
+        "default": "",
+        "condition": {
+          "abstract_mode": "llm_chinese"
+        }
       },
       "summarize_provider_id": {
-        "description": "论文总结 LLM 提供商（需多模态视觉模型，留空使用默认）",
+        "description": "总结模型（需视觉输入）",
         "type": "string",
         "_special": "select_provider",
-        "hint": "用于 PDF 截图总结的 LLM 提供商，需支持视觉输入（如 GPT-4o、Claude 等）。留空自动使用当前对话的默认提供商。",
+        "hint": "留空使用默认提供商。开启 AI 总结后优先识别首页截图，无法生成截图时尝试提取文本。",
         "default": ""
       },
       "llm_summary_prompt": {
@@ -142,6 +341,63 @@
         "type": "text",
         "hint": "自定义视觉模型总结 prompt。留空使用默认 prompt。",
         "default": ""
+      }
+    }
+  },
+  "network_config": {
+    "description": "网络与 PDF 处理",
+    "type": "object",
+    "hint": "全局请求与 PDF 处理参数，不决定是否发送附件或截图。",
+    "items": {
+      "timeout_seconds": {
+        "description": "HTTP 请求超时 (秒)",
+        "type": "int",
+        "min": 5,
+        "max": 120,
+        "default": 30
+      },
+      "pdf_mirrors": {
+        "description": "PDF 下载镜像站",
+        "type": "list",
+        "hint": "自动测速并选择最快的站点。全部不可达时使用第一个。",
+        "default": ["https://arxiv.org", "https://cn.arxiv.org"]
+      },
+      "max_pdf_size_mb": {
+        "description": "PDF 最大体积限制 (MB)",
+        "type": "int",
+        "max": 100,
+        "hint": "超出此大小的 PDF 将被跳过。",
+        "default": 20
+      },
+      "screenshot_dpi": {
+        "description": "截图 DPI",
+        "type": "int",
+        "min": 72,
+        "max": 300,
+        "hint": "建议 72～300。发送首页截图和 AI 总结时均使用此精度。",
+        "default": 150
+      }
+    }
+  },
+  "storage_config": {
+    "description": "论文库存储",
+    "type": "object",
+    "hint": "将已发送论文与 PDF 保存到插件数据目录，供 WebUI「ArXiv 控制台」页面浏览与下载。",
+    "items": {
+      "store_papers": {
+        "description": "存储已发送论文与 PDF",
+        "type": "bool",
+        "hint": "关闭并保存将清空已存论文与文件。推送去重记录独立保留。",
+        "default": true
+      },
+      "paper_retention_days": {
+        "description": "论文库保留天数",
+        "type": "int",
+        "hint": "已发送论文与 PDF 的保留天数，超过后自动清理。",
+        "default": 7,
+        "condition": {
+          "store_papers": true
+        }
       }
     }
   }
