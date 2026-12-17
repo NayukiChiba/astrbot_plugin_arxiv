@@ -1,142 +1,221 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=960, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    padding: 24px;
-    background: #eef1f5;
-    font-family: "MiSans", -apple-system, "Segoe UI", "Noto Sans CJK SC",
-      "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-    color: #2b2f36;
+  :root {
+    --ink: #112e3d;
+    --teal: #126960;
+    --muted: #506570;
+    --line: #d7e0df;
+    --gutter: 5.5vw;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    --serif: Georgia, "Liberation Serif", "Noto Serif CJK SC", "Songti SC", serif;
+    font-size: max(16px, 2.8vw);
+    background: #fffefb;
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial,
+      "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    overflow-wrap: anywhere;
   }
-  .card {
-    width: 840px;
-    margin: 0 auto;
-    background: #ffffff;
-    border-radius: 16px;
-    overflow: hidden;
-    box-shadow: 0 4px 20px rgba(31, 45, 61, 0.10);
-  }
-  .card-header {
-    padding: 22px 36px;
-    background: linear-gradient(135deg, #4a90d9 0%, #357abd 100%);
-    color: #ffffff;
+  * { margin: 0; box-sizing: border-box; }
+  body { display: flex; flex-direction: column; min-height: 100vh; }
+  header {
+    position: relative;
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
+    align-items: center;
+    padding-left: var(--gutter);
+    height: 17vw;
+    background: #102e3e;
+    color: #fffdf4;
   }
-  .card-header .app { font-size: 24px; font-weight: 700; letter-spacing: 1px; }
-  .card-header .index { font-size: 18px; opacity: 0.85; }
-  .card-body { padding: 28px 36px 32px; }
-  .badge {
-    display: inline-block;
-    padding: 4px 14px;
-    border-radius: 999px;
-    background: #e8f1fb;
-    color: #357abd;
-    font-size: 16px;
+  .landscape { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .wordmark {
+    position: relative;
+    font: normal 7.6vw/1 var(--serif);
+    letter-spacing: -.04em;
+  }
+  .wordmark i { color: #ff966e; margin-right: .055em; }
+  .masthead {
+    position: relative;
+    border-left: 1px solid #73909a;
+    margin-left: 2.6vw;
+    padding-left: 2.6vw;
+    font-size: 2.65vw;
     font-weight: 600;
+    letter-spacing: .14em;
   }
-  .title {
-    margin-top: 14px;
-    font-size: 30px;
-    font-weight: 700;
-    line-height: 1.45;
-    color: #1a1a2e;
+  .masthead small {
+    display: block;
+    margin-top: .6vw;
+    color: #a9cfcf;
+    font: 600 1.24vw/1.2 Arial, sans-serif;
+    letter-spacing: .17em;
   }
-  .meta { margin-top: 16px; font-size: 17px; line-height: 1.9; color: #555c66; }
-  .meta .label { color: #9aa1ab; margin-right: 8px; }
-  .section { margin-top: 26px; }
-  .section-title {
-    font-size: 20px;
-    font-weight: 700;
-    color: #357abd;
-    padding-bottom: 8px;
-    border-bottom: 2px solid #e8f1fb;
+  main { flex: 1; padding: 4.4vw var(--gutter) 4.8vw; }
+  .details, time, h2, footer, .source { display: flex; align-items: center; }
+  .details, footer { justify-content: space-between; gap: .8em; flex-wrap: wrap; }
+  .details { align-items: baseline; color: var(--teal); font-size: .84rem; font-weight: 650; }
+  .subject::before {
+    content: "";
+    display: inline-block;
+    width: .48em;
+    height: .48em;
+    margin: 0 .57em .1em 0;
+    background: #e66d44;
+    transform: rotate(45deg);
   }
-  .section-body {
-    margin-top: 12px;
-    font-size: 18px;
-    line-height: 1.85;
-    color: #333a45;
-    text-align: justify;
-    overflow-wrap: break-word;
+  time, footer { color: var(--muted); font: .78rem/1.45 var(--mono); }
+  time, .source { gap: .5em; }
+  svg.icon { flex: none; width: 1.14em; height: 1.14em; }
+  h1 {
+    margin-top: 2.4vw;
+    font: 700 max(26px, 5.25vw)/1.15 var(--serif);
+    letter-spacing: -.025em;
+    text-wrap: balance;
   }
-  .summary {
-    margin-top: 26px;
-    padding: 18px 22px;
-    border-radius: 12px;
-    background: #f4f8fd;
-    border-left: 4px solid #4a90d9;
+  .authors { margin-top: 1.8vw; color: var(--muted); font-size: .91rem; line-height: 1.5; }
+  .categories { flex: 1; display: flex; align-items: baseline; flex-wrap: wrap; gap: .5em .9em; }
+  .tags { color: var(--muted); font: .78rem/1.45 var(--mono); }
+  .tags span { display: inline-block; }
+  section, aside, .notice { margin-top: 4vw; }
+  h2 { gap: .48em; font-size: 1.05rem; line-height: 1.3; color: var(--teal); }
+  h2 small {
+    color: #5c7d7d;
+    font: 600 .64rem/1.3 Arial, sans-serif;
+    letter-spacing: .16em;
+    margin-top: .16em;
   }
-  .summary .section-title { border-bottom: none; padding-bottom: 0; }
-  .summary .section-body { margin-top: 8px; }
-  .screenshot { margin-top: 26px; text-align: center; }
-  .screenshot img {
-    max-width: 100%;
-    border: 1px solid #e2e6ec;
-    border-radius: 8px;
+  section h2::after { content: ""; height: 1px; flex: 1; margin-left: .35em; background: var(--line); }
+  p { margin-top: .7em; line-height: 1.67; text-wrap: pretty; }
+  aside {
+    padding: 3.2vw 3.5vw;
+    border-radius: 1.5vw;
+    background: #e8f4ef;
+    color: #163f40;
   }
-  .extra {
-    margin-top: 22px;
-    font-size: 16px;
-    color: #b78a2a;
-  }
-  .card-footer {
-    padding: 16px 36px;
-    background: #f7f9fb;
-    font-size: 15px;
-    color: #9aa1ab;
-    display: flex;
-    justify-content: space-between;
+  .notice { color: #884624; font-size: .89rem; line-height: 1.6; }
+  .page { display: block; width: 100%; height: auto; margin-top: 2.4vw; border: 1px solid var(--line); }
+  footer { margin: 0 var(--gutter); border-top: 1px solid var(--line); padding: 2.8vw 0 3.4vw; }
+  .source svg { color: var(--teal); }
+  .number { color: var(--teal); font-weight: 700; letter-spacing: .04em; }
+  @media (max-width: 540px) {
+    .details { font-size: .86rem; }
+    .categories { flex-direction: column; gap: .25em; }
+    h1 { line-height: 1.22; margin-top: .55em; }
+    section, aside, .notice { margin-top: 1.3rem; }
+    aside { padding: 1rem; border-radius: .65rem; }
+    footer { padding: 1rem 0; }
   }
 </style>
 </head>
 <body>
-<div class="card">
-  <div class="card-header">
-    <span class="app">📚 ArXiv 论文推送</span>
-    {% if index > 0 %}<span class="index">[{{ index }}]</span>{% endif %}
+<header>
+  <svg class="landscape" viewBox="0 0 1000 170" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky">
+        <stop offset=".4" stop-color="#102e3e"/>
+        <stop offset="1" stop-color="#185361"/>
+      </linearGradient>
+      <linearGradient id="sun" x2="0" y2="1">
+        <stop stop-color="#ffe4a3"/>
+        <stop offset="1" stop-color="#fa7357"/>
+      </linearGradient>
+      <path id="star" d="M0 -7 Q1 -1 7 0 Q1 1 0 7 Q-1 1 -7 0 Q-1 -1 0 -7" fill="#fff9d6"/>
+    </defs>
+    <path fill="url(#sky)" d="M0 0H1000V170H0Z"/>
+    <g fill="none" stroke="#b8dfde" stroke-opacity=".37">
+      <circle cx="776" cy="102" r="83"/>
+      <circle cx="776" cy="102" r="108" stroke-dasharray="2 6"/>
+      <path d="M510 147Q748 -28 1010 59"/>
+    </g>
+    <circle cx="776" cy="102" r="59" fill="url(#sun)"/>
+    <use href="#star" x="626" y="40"/>
+    <use href="#star" x="928" y="27"/>
+    <g fill="#ffefce">
+      <circle cx="503" cy="62" r="2"/><circle cx="570" cy="22" r="1.4"/>
+      <circle cx="667" cy="75" r="2.4"/><circle cx="703" cy="27" r="1.4"/>
+      <circle cx="860" cy="30" r="3"/><circle cx="891" cy="65" r="1.8"/>
+      <circle cx="974" cy="19" r="1.5"/>
+    </g>
+    <path fill="#174957" d="M430 174 C580 163 581 45 715 89 S880 43 1010 82 V180H430Z"/>
+    <g fill="none" stroke="#93d5cc" stroke-width="1.15">
+      {% for i in range(21) %}
+      <path d="M430 174 C580 {{ 163+i*3 }} 581 {{ 45+i*6 }} 715 {{ 89+i*4 }}
+               S880 {{ 43+i*6 }} 1010 {{ 82+i*5 }}"/>
+      {% endfor %}
+    </g>
+    <path fill="#102e3e" d="M320 174 C547 60 619 231 788 115 S955 130 1050 72 V180H320Z"/>
+    <g fill="none" stroke="#62b3b5" stroke-width="1.2">
+      {% for i in range(17) %}
+      <path d="M320 174 C547 {{ 60+i*8 }} 619 {{ 231-i*2 }} 788 {{ 115+i*5 }}
+               S955 {{ 130+i*4 }} 1050 {{ 72+i*7 }}"/>
+      {% endfor %}
+    </g>
+  </svg>
+  <div class="wordmark">ar<i>X</i>iv</div>
+  <div class="masthead">论文速递<small>PAPER DIGEST</small></div>
+</header>
+<main>
+  <div class="details">
+    <div class="categories">
+      <span class="subject">{{ category | e }}</span>
+      {% if tags %}
+      <span class="tags">
+        {% for tag in tags.split(", ")[1:] %}<span>{{ tag | e }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
+      </span>
+      {% endif %}
+    </div>
+    {% if published %}
+    <time>
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <rect x="3" y="5" width="18" height="16" rx="3"/>
+        <path d="M7 3v4M17 3v4M3 10h18"/>
+      </svg>
+      {{ published | e }}
+    </time>
+    {% endif %}
   </div>
-  <div class="card-body">
-    <span class="badge">{{ category }}</span>
-    <div class="title">{{ title_html | safe }}</div>
-    <div class="meta">
-      <div><span class="label">作者</span>{{ authors_html | safe }}</div>
-      <div><span class="label">提交时间</span>{{ published }}</div>
-      {% if tags %}<div><span class="label">标签</span>{{ tags }}</div>{% endif %}
-    </div>
-    {% if abstract_html %}
-    <div class="section">
-      <div class="section-title">📝 摘要</div>
-      <div class="section-body">{{ abstract_html | safe }}</div>
-    </div>
-    {% endif %}
-    {% if summary_html %}
-    <div class="summary">
-      <div class="section-title">🤖 AI 总结</div>
-      <div class="section-body">{{ summary_html | safe }}</div>
-    </div>
-    {% endif %}
-    {% if summary_failure %}
-    <div class="summary">
-      <div class="section-body">识图失败</div>
-    </div>
-    {% endif %}
-    {% if screenshot_b64 %}
-    <div class="screenshot">
-      <img src="data:image/png;base64,{{ screenshot_b64 }}" alt="PDF 首页截图">
-    </div>
-    {% endif %}
-    {% if extra_html %}<div class="extra">{{ extra_html | safe }}</div>{% endif %}
-  </div>
-  <div class="card-footer">
-    <span>arXiv:{{ arxiv_id }}</span>
-    <span>{{ abs_url }}</span>
-  </div>
-</div>
+  <h1>{{ title_html | safe }}</h1>
+  {% if authors_html %}<div class="authors">{{ authors_html | safe }}</div>{% endif %}
+  {% if abstract_html %}
+  <section>
+    <h2>摘要 <small>ABSTRACT</small></h2>
+    <p>{{ abstract_html | safe }}</p>
+  </section>
+  {% endif %}
+  {% if summary_html %}
+  <aside>
+    <h2>
+      <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M10 3Q11 12 20 13Q11 14 10 23Q9 14 0 13Q9 12 10 3M19 0Q19.5 4.5 24 5Q19.5 5.5 19 10Q18.5 5.5 14 5Q18.5 4.5 19 0"/>
+      </svg>
+      AI 总结
+    </h2>
+    <p>{{ summary_html | safe }}</p>
+  </aside>
+  {% elif summary_failure %}
+  <div class="notice">AI 总结 · 识图失败</div>
+  {% endif %}
+  {% if screenshot_b64 %}
+  <section>
+    <h2>论文首页 <small>PREVIEW</small></h2>
+    <img class="page" src="data:image/png;base64,{{ screenshot_b64 | e }}" alt="PDF 首页截图">
+  </section>
+  {% endif %}
+  {% if extra_html %}<div class="notice">{{ extra_html | safe }}</div>{% endif %}
+</main>
+<footer>
+  <span class="source">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M9 15l6-6M10 6l2-2a5.66 5.66 0 0 1 8 8l-2 2M14 18l-2 2a5.66 5.66 0 0 1-8-8l2-2"/>
+    </svg>
+    <span>
+      {% if arxiv_id and arxiv_id not in abs_url %}arXiv:{{ arxiv_id | e }}{% if abs_url %} · {% endif %}{% endif %}{{ abs_url | e }}
+    </span>
+  </span>
+  {% if index > 0 %}<span class="number">Nº {{ "%02d" | format(index) }}</span>{% endif %}
+</footer>
 </body>
 </html>
