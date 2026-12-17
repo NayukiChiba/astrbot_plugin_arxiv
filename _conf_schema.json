@@ -189,8 +189,8 @@
           "image_template": {
             "description": "卡片模板",
             "type": "string",
-            "hint": "内置模板有 minimal（简约）、arxiv（arXiv 原站）、default（日出山脊）和 astrbot（AstrBot）。自定义模板填写文件名，省略 .html。",
-            "default": "default"
+            "hint": "内置模板有 minimal（简约）、arxiv（arXiv 原站，默认）、sunrise（日出山脊）和 astrbot（AstrBot）。自定义模板填写文件名，省略 .html。",
+            "default": "arxiv"
           },
           "text_format": {
             "description": "文本格式",
@@ -269,7 +269,7 @@
                 "description": "卡片模板",
                 "type": "string",
                 "default": "",
-                "hint": "留空跟随全局。内置模板可填 minimal、arxiv、default 或 astrbot，自定义模板省略 .html。"
+                "hint": "留空跟随全局。内置模板可填 minimal、arxiv、sunrise 或 astrbot，自定义模板省略 .html。"
               },
               "abstract_display": {
                 "description": "文本模式下的摘要",

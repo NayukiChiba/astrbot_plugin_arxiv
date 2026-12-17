@@ -668,7 +668,7 @@ function renderTemplatePicker(picker, value, inherit, onChange) {
     };
   }
   for (const name of names) select.add(new Option(name, name));
-  select.value = value || (inherit ? "" : "default");
+  select.value = value || (inherit ? "" : "arxiv");
   const highlight = () => {
     for (const tile of grid.children) {
       tile.setAttribute("aria-pressed", String(tile.dataset.template === select.value));

@@ -1,9 +1,9 @@
 """论文卡片 HTML 渲染模块。
 
 模板文件存放于两处：
-- 内置目录 ``templates/``（随插件发布，提供 default.html 等内置模板）；
+- 内置目录 ``templates/``（随插件发布，提供 arxiv.html 等内置模板）；
 - 用户目录 ``<插件数据目录>/templates/``，插件初始化时会把内置模板
-  复制过去（只更新未修改的旧版默认模板），用户可修改副本或添加自己的 ``.html``
+  复制过去（保留用户修改过的模板），用户可修改副本或添加自己的 ``.html``
   模板，并通过配置项 ``image_template`` 按文件名（不含扩展名）选用。
 
 模板通过 AstrBot 的 t2i 服务（``Star.html_render``）渲染为图片，
@@ -44,18 +44,19 @@ from .llm_service import VISION_FAILURE_TEXT
 # 内置模板目录（随插件发布）
 BUILTIN_TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 # 默认模板名（不含扩展名）
-DEFAULT_TEMPLATE_NAME = "default"
-# Only replace byte-identical copies of the original blue card.
-_LEGACY_DEFAULT_SHA256 = (
-    "59456affb0695f3d6f16a1a5139ce50dfee80e8cafe4c911830bd69aa6eff786"
-)
+DEFAULT_TEMPLATE_NAME = "arxiv"
+# The original blue design and the v1.6.0 sunrise were both shipped as default.html.
+_LEGACY_TEMPLATE_HASHES = {
+    "59456affb0695f3d6f16a1a5139ce50dfee80e8cafe4c911830bd69aa6eff786",
+    "d5a5e82479b3a1ce86f7ad75c4636e28dfa167e03c31cd6f2242d5d50f569f4b",
+}
 
 # 模板名仅允许字母数字、下划线、连字符与中文等 Unicode 字符，防止路径穿越
 _VALID_TEMPLATE_NAME = re.compile(r"^[\w\-]+$")
 
 
 def install_builtin_templates(user_template_dir: Path) -> None:
-    """安装内置模板，仅更新未经修改的旧版默认模板。
+    """安装内置模板，仅清理未经修改的旧版默认模板副本。
 
     用户可直接修改副本或添加新的 .html 模板文件；
     插件升级重新安装时不会覆盖用户的修改。
@@ -67,20 +68,22 @@ def install_builtin_templates(user_template_dir: Path) -> None:
         user_template_dir.mkdir(parents=True, exist_ok=True)
         for src in BUILTIN_TEMPLATE_DIR.glob("*.html"):
             dst = user_template_dir / src.name
-            if dst.is_symlink():
-                continue
-            if dst.exists() and (
-                dst.name != f"{DEFAULT_TEMPLATE_NAME}.html"
-                or not dst.is_file()
-                or hashlib.sha256(dst.read_bytes()).hexdigest()
-                != _LEGACY_DEFAULT_SHA256
-            ):
+            if dst.is_symlink() or dst.exists():
                 continue
             with TemporaryDirectory(dir=user_template_dir) as staging:
                 staged = Path(staging) / src.name
                 shutil.copy2(src, staged)
                 staged.replace(dst)
             logger.info("Installed built-in card template: %s", dst)
+
+        legacy = user_template_dir / "default.html"
+        if (
+            not legacy.is_symlink()
+            and legacy.is_file()
+            and hashlib.sha256(legacy.read_bytes()).hexdigest()
+            in _LEGACY_TEMPLATE_HASHES
+        ):
+            legacy.unlink()
     except OSError:
         logger.exception("安装内置卡片模板失败。")
 
@@ -100,7 +103,7 @@ def load_template(user_template_dir: Path, name: str) -> str:
     Raises:
         FileNotFoundError: 内置默认模板也缺失时抛出。
     """
-    if not _VALID_TEMPLATE_NAME.match(name):
+    if not name or not _VALID_TEMPLATE_NAME.fullmatch(name):
         logger.warning("模板名 '%s' 含非法字符，回退为默认模板。", name)
         name = DEFAULT_TEMPLATE_NAME
 
@@ -115,7 +118,9 @@ def load_template(user_template_dir: Path, name: str) -> str:
                 logger.warning("未找到模板 '%s'，使用 %s。", name, path.name)
             return path.read_text(encoding="utf-8")
 
-    raise FileNotFoundError("内置默认卡片模板 default.html 缺失。")
+    raise FileNotFoundError(
+        f"Missing built-in card template: {DEFAULT_TEMPLATE_NAME}.html"
+    )
 
 
 def _escape_text(text: str) -> str:
