@@ -12,6 +12,16 @@ On AstrBot 4.23.0, open **ArXiv Paper Pusher** in the installed plugins list. Co
 - Delivery, presentation and AI settings follow `/arxiv get`, including any PDF downloads and model calls. Category filters, keywords, result counts and scheduled targets do not apply.
 - Check the switch with `/arxiv status`. Turning it off and saving leaves `/arxiv get 1706.03762` available. A bare ID never triggers an automatic lookup.
 
+## QQ Official help menu
+
+1. Connect your bot through [WebSocket](https://docs.astrbot.app/platform/qqofficial/websockets.html) or [Webhook](https://docs.astrbot.app/platform/qqofficial/webhook.html).
+2. Under **消息展示与平台适配 → 平台 · QQ 官方机器人**, set **文本格式** to Markdown and save. Check that any instance override inherits this setting or selects Markdown.
+3. Send `/arxiv help` in a private chat or group. Mention the bot if the group requires it. Select **搜索论文** or **按 ID 获取**, complete the command in the QQ composer with keywords, a paper ID or a URL, and send.
+
+The keyboard sends **最新论文**, **学科分类** and **插件状态** directly in private chats. In groups, confirm before sending. Subscription changes still require manual commands. AstrBot checks permissions when each command arrives.
+
+QQ restricts [custom keyboards](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html). If QQ rejects the keyboard, the bot tries [editable Markdown commands](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html). Tap one to fill the composer and confirm. If QQ rejects both, the bot returns text help. Plain-text QQ instances, QQ guild channels and OneBot v11 retain text help.
+
 ## Reading and sending papers
 
 In **论文库**, filter loaded papers by title, author, category or ID. **清理过期** removes expired records. Bulk deletion requires confirmation in the page.
