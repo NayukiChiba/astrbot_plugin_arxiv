@@ -189,7 +189,7 @@
           "image_template": {
             "description": "卡片模板",
             "type": "string",
-            "hint": "填写插件数据目录 templates/ 下的模板名，省略 .html。",
+            "hint": "内置模板有 minimal（简约）、arxiv（arXiv 原站）、default（日出山脊）和 astrbot（AstrBot）。自定义模板填写文件名，省略 .html。",
             "default": "default"
           },
           "text_format": {
@@ -269,7 +269,7 @@
                 "description": "卡片模板",
                 "type": "string",
                 "default": "",
-                "hint": "留空跟随全局模板，填写文件名时省略 .html。"
+                "hint": "留空跟随全局。内置模板可填 minimal、arxiv、default 或 astrbot，自定义模板省略 .html。"
               },
               "abstract_display": {
                 "description": "文本模式下的摘要",
