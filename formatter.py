@@ -12,6 +12,8 @@ from astrbot.core.message.message_event_result import MessageChain
 from .arxiv_client import ARXIV_CATEGORIES, ArxivPaper
 from .llm_service import VISION_FAILURE_TEXT
 
+PAPER_HEADER = "📚 ArXiv 论文推送"
+
 
 def get_category_display(categories: list[str]) -> str:
     """将分类代码转换为 '代码 / 中文名' 格式。"""
@@ -68,7 +70,7 @@ def format_paper_text(
     lines: list[str] = []
 
     # 头部
-    header = "📚 ArXiv 论文推送"
+    header = PAPER_HEADER
     if index > 0:
         header += f" [{index}]"
     lines.append(header)
@@ -123,7 +125,7 @@ def _format_paper_text_markdown(
     lines: list[str] = []
 
     # 头部（二级标题）
-    header = "## 📚 ArXiv 论文推送"
+    header = f"## {PAPER_HEADER}"
     if index > 0:
         header += f" [{index}]"
     lines.append(header)
@@ -274,7 +276,7 @@ def build_forward_nodes(
     fileChains: list[MessageChain] = []
 
     # 头部节点
-    header_lines = [f"📚 ArXiv 论文推送 ({len(papers_chains)} 篇)"]
+    header_lines = [f"{PAPER_HEADER} ({len(papers_chains)} 篇)"]
     header_chain = MessageChain()
     header_chain.chain.append(Plain("\n".join(header_lines)))
     nodes.append(Node(content=header_chain.chain, name=bot_name, uin=bot_uin))
