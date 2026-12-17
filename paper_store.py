@@ -10,9 +10,12 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .arxiv_client import ArxivPaper
+
+if TYPE_CHECKING:
+    from .send_options import PaperArtifacts
 
 
 def pdf_filename_from_url(pdf_url: str) -> str:
@@ -71,6 +74,35 @@ class PaperStore:
         self._file.parent.mkdir(parents=True, exist_ok=True)
         with open(self._file, "w", encoding="utf-8") as f:
             json.dump(self._data, f, ensure_ascii=False, indent=2)
+
+    def record_delivery(
+        self, paper: ArxivPaper, session: str, artifacts: PaperArtifacts
+    ) -> None:
+        """Copy generated assets to the library and record the delivery.
+
+        Args:
+            paper: Delivered paper metadata.
+            session: Destination UMO.
+            artifacts: Rendered images and generated text.
+        """
+        screenshot_file = (
+            self.save_screenshot(paper.arxiv_id, Path(artifacts.screenshot_path))
+            if artifacts.screenshot_path
+            else ""
+        )
+        card_file = (
+            self.save_card(paper.arxiv_id, Path(artifacts.card_path))
+            if artifacts.card_path
+            else ""
+        )
+        self.record(
+            paper,
+            session,
+            screenshot_file=screenshot_file,
+            card_file=card_file,
+            abstract_zh=artifacts.abstract_zh,
+            llm_summary=artifacts.llm_summary,
+        )
 
     def record(
         self,
