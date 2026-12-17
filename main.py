@@ -8,10 +8,13 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
+from packaging.version import Version
+
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import File, Image, Plain
 from astrbot.api.star import Context, Star, StarTools
+from astrbot.core.config.default import VERSION
 from astrbot.core.message.message_event_result import MessageEventResult
 from astrbot.core.star.filter.command import GreedyStr
 
@@ -22,7 +25,6 @@ from . import (
     llm_service,
     pdf_handler,
     text_render,
-    web_api,
 )
 from .arxiv_client import extractArxivId
 from .history import SentHistory
@@ -267,8 +269,11 @@ class ArxivPlugin(Star):
         if removed > 0:
             logger.info("已清理 %d 条过期的论文发送记录。", removed)
 
-        # 注册 WebUI 页面 API
-        web_api.register_web_routes(self)
+        # Earlier hosts have no plugin pages. Keep chat and scheduled delivery independent.
+        if Version(VERSION) >= Version("4.24.1"):
+            from .web_api import register_web_routes
+
+            register_web_routes(self)
 
         # 测速选择最优 PDF 镜像站
         mirrors = self._arxiv_cfg.get("pdf_mirrors", ["https://arxiv.org"])

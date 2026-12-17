@@ -4,7 +4,7 @@
  * 后端 Web API 通信，端点映射为 /api/plug/astrbot_plugin_arxiv/<endpoint>。
  */
 
-const bridge = window.AstrBotPluginPage;
+const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 
 const state = {
   overview: null,

@@ -12,10 +12,62 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from astrbot.api import logger
-from astrbot.api.web import error_response, file_response, json_response, request
 
 from . import arxiv_client, formatter, image_render
 from .send_options import SendOptions
+
+try:
+    from astrbot.api.web import error_response, file_response, json_response, request
+except ModuleNotFoundError as exc:
+    if exc.name != "astrbot.api.web":
+        raise
+
+    # Before AstrBot 4.26, registered handlers run inside a Quart request.
+    import json
+
+    from quart import Response, send_file
+    from quart import request as quart_request
+
+    class _QuartRequest:
+        @property
+        def query(self):
+            return quart_request.args
+
+        async def json(self, default=None):
+            """Read the request body, using the fallback for missing JSON."""
+            data = await quart_request.get_json(silent=True)
+            return default if data is None else data
+
+    request = _QuartRequest()
+
+    def json_response(data, *, status_code=200):
+        """Preserve schema order even when Quart sorts JSON keys by default."""
+        return Response(
+            json.dumps(data, ensure_ascii=False),
+            status=status_code,
+            mimetype="application/json",
+        )
+
+    def error_response(message, *, status_code=400):
+        """Match the error format used by the AstrBot bridge."""
+        return json_response(
+            {"status": "error", "message": message, "data": None},
+            status_code=status_code,
+        )
+
+    async def _download(path: Path, content_type: str):
+        return await send_file(
+            path,
+            mimetype=content_type,
+            as_attachment=True,
+            attachment_filename=path.name,
+        )
+
+else:
+
+    async def _download(path: Path, content_type: str):
+        return file_response(path, filename=path.name, content_type=content_type)
+
 
 if TYPE_CHECKING:
     from .main import ArxivPlugin
@@ -246,11 +298,7 @@ class ArxivWebAPI:
         pdf_path = store.pdf_path(arxiv_id)
         if not pdf_path:
             return error_response("该论文没有可用的 PDF 文件", status_code=404)
-        return file_response(
-            pdf_path,
-            filename=pdf_path.name,
-            content_type="application/pdf",
-        )
+        return await _download(pdf_path, "application/pdf")
 
     async def api_paper_screenshot(self):
         """返回论文对应的 PDF 首页截图（format=base64 时返回 JSON data URL）。"""
@@ -264,7 +312,7 @@ class ArxivWebAPI:
             return error_response("该论文没有可用的首页截图", status_code=404)
         if request.query.get("format") == "base64":
             return json_response({"data_url": _file_to_data_url(path, "image/png")})
-        return file_response(path, filename=path.name, content_type="image/png")
+        return await _download(path, "image/png")
 
     async def api_paper_card(self):
         """返回论文对应的按图发送卡片图片（format=base64 时返回 JSON data URL）。"""
@@ -280,7 +328,7 @@ class ArxivWebAPI:
         mime = "image/jpeg" if suffix in ("jpg", "jpeg") else f"image/{suffix}"
         if request.query.get("format") == "base64":
             return json_response({"data_url": _file_to_data_url(path, mime)})
-        return file_response(path, filename=path.name, content_type=mime)
+        return await _download(path, mime)
 
     async def api_paper_preview(self):
         """用论文库存储的数据按当前配置渲染发送预览（纯文本 / Markdown / 卡片图片）。
