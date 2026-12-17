@@ -252,7 +252,7 @@
       "qqofficial": {
         "description": "平台 · QQ 官方机器人",
         "type": "object",
-        "hint": "qqofficial 与 qqofficial_webhook 共用。",
+        "hint": "WebSocket（qq_official）与 Webhook（qq_official_webhook）共用。",
         "items": {
           "display_mode": {
             "description": "消息形式",

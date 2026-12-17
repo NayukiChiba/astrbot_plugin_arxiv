@@ -60,6 +60,10 @@ def test_instance_overrides_only_selected_fields_and_respects_platform_limits():
     }
     plugin = ArxivPlugin(None, {"platform_config": platform})
     assert plugin._platform_settings("qqofficial_webhook", "other")["send_as_image"]
+    assert plugin._platform_settings("qq_official", "other")["send_as_image"]
+    assert plugin._platform_settings(
+        "qq_official_webhook", "bot"
+    ) == plugin._platform_settings("qqofficial_webhook", "bot")
     settings = plugin._platform_settings("qqofficial_webhook", "bot")
     assert not settings["send_as_image"]
     assert settings["image_template"] == "base"

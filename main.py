@@ -39,6 +39,12 @@ from .send_options import (
 
 # 定时任务在 AstrBot 数据库中的唯一名称，用于去重
 _CRON_JOB_NAME = "arxiv_daily_push"
+_QQ_OFFICIAL_PLATFORMS = {
+    "qq_official",
+    "qq_official_webhook",
+    "qqofficial",
+    "qqofficial_webhook",
+}
 
 
 def _normalize_text_format(fmt: str) -> str:
@@ -127,14 +133,14 @@ class ArxivPlugin(Star):
         """获取指定平台的发送设置。
 
         合并顺序：默认配置 < 平台类型配置 < 机器人实例条目（优先级最高）。
-        qqofficial_webhook 与 qqofficial 共用 QQ 官方配置块。
+        qq_official_webhook 与 qq_official 共用 qqofficial 配置块。
 
         强制规则（不受配置影响）：
         - aiocqhttp 仅支持纯文本，text_format 始终为 plain；
         - 合并转发仅 aiocqhttp 支持，其他平台 use_forward 始终为 False。
 
         Args:
-            platform_name: 平台类型名，如 aiocqhttp、qqofficial_webhook。
+            platform_name: 平台类型名，如 aiocqhttp、qq_official_webhook。
             platform_id: 平台实例 ID（UMO 第一段），用于匹配实例级适配条目。
 
         Returns:
@@ -142,7 +148,7 @@ class ArxivPlugin(Star):
         """
         platform_cfg = self._platform_cfg
         settings = dict(platform_cfg.get("default", {}))
-        key = "qqofficial" if platform_name.startswith("qqofficial") else platform_name
+        key = "qqofficial" if platform_name in _QQ_OFFICIAL_PLATFORMS else platform_name
         layers = (
             [platform_cfg.get(key, {})] if key in ("aiocqhttp", "qqofficial") else []
         )
@@ -550,7 +556,7 @@ class ArxivPlugin(Star):
         return mer
 
     def _resolve_platform_name(self, umo: str) -> str:
-        """从 UMO 解析平台类型名（如 aiocqhttp、qqofficial_webhook）。
+        """从 UMO 解析平台类型名（如 aiocqhttp、qq_official_webhook）。
 
         UMO 第一段是平台实例 ID（可被用户改名），优先通过
         context.get_platform_inst 反查平台类型；反查失败时直接返回该 ID。

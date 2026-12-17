@@ -10,9 +10,9 @@ pages:
     title: arXiv 控制台
     description: 浏览论文库、获取与发送论文、管理推送设置
 support_platforms:
-  - aiocqhttp(OneBot v11)
-  - qqofficial
-  - qqofficial_webhook
+  - aiocqhttp
+  - qq_official
+  - qq_official_webhook
 social_link: https://github.com/NayukiChiba
 tags:
   - arxiv
