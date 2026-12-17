@@ -205,3 +205,45 @@ def test_only_unmodified_builtin_card_is_upgraded(tmp_path, custom):
             assert legacy.read_bytes() == sunrise + b"<!-- custom -->"
         else:
             assert "default" not in plugin.list_card_templates()
+
+
+def test_one_time_options_respect_adapter_limits_and_expire_after_send():
+    context = SimpleNamespace(
+        get_platform_inst=lambda _: SimpleNamespace(
+            meta=lambda: SimpleNamespace(name="aiocqhttp")
+        )
+    )
+    plugin = ArxivPlugin(
+        context,
+        {
+            "send_config": {"attach_pdf": True, "screenshot_pdf": False},
+            "platform_config": {
+                "default": {"image_template": "arxiv"},
+                "instances": [
+                    {
+                        "bot_id": "lab",
+                        "image_template": "minimal",
+                        "display_mode": "card",
+                    }
+                ],
+            },
+        },
+    )
+    session = "lab:GroupMessage:42"
+    before = plugin._options_for_session(session)
+    assert before.send_as_image and before.image_template == "minimal"
+    once = plugin._options_for_session(
+        session,
+        {
+            "text_format": "markdown",
+            "image_template": "sunrise",
+            "attach_pdf": False,
+            "screenshot_pdf": None,
+        },
+    )
+    assert once.text_format == "plain"
+    assert once.send_as_image and once.image_template == "sunrise"
+    assert not once.attach_pdf and not once.screenshot_pdf
+    assert plugin._options_for_session(session) == before
+    assert before.attach_pdf
+    assert plugin._options_for_session("news:GroupMessage:42").image_template == "arxiv"
