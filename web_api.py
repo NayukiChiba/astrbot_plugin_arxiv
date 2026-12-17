@@ -219,6 +219,25 @@ class ArxivWebAPI:
         if not isinstance(values, dict):
             return error_response("values 必须是对象")
 
+        if group == "platform_config" and "instances" in values:
+            if not isinstance(values["instances"], list):
+                return error_response("机器人设置必须是列表")
+            seen = set()
+            for row in values["instances"]:
+                bot_id = row.get("bot_id") if isinstance(row, dict) else None
+                if (
+                    not isinstance(bot_id, str)
+                    or not bot_id.strip()
+                    or ":" in bot_id
+                    or "!" in bot_id
+                ):
+                    return error_response("请填写机器人 ID，无需填写会话标识")
+                bot_id = bot_id.strip()
+                if bot_id in seen:
+                    return error_response(f"机器人 {bot_id} 已有设置")
+                seen.add(bot_id)
+                row["bot_id"] = bot_id
+
         plugin = self.plugin
         previous = plugin.config.get(group, {})
         plugin.config[group] = {**previous, **values}

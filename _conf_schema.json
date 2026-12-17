@@ -171,14 +171,14 @@
     }
   },
   "platform_config": {
-    "description": "消息展示与平台适配",
+    "description": "消息展示与机器人适配",
     "type": "object",
-    "hint": "单次发送优先，其次为机器人实例、平台类型、全局默认。选「继承上级」沿用上一级设置。",
+    "hint": "单次发送优先，其次为机器人设置，最后为全局默认。同一平台的不同机器人可独立配置。",
     "items": {
       "default": {
         "description": "全局默认",
         "type": "object",
-        "hint": "所有平台共用，下面的配置可逐项覆盖。",
+        "hint": "所有机器人共用，可按机器人逐项覆盖。",
         "items": {
           "send_as_image": {
             "description": "整篇渲染为卡片",
@@ -195,10 +195,10 @@
           "text_format": {
             "description": "文本格式",
             "type": "string",
-            "options": ["plain", "markdown"],
-            "labels": ["纯文本", "Markdown"],
-            "hint": "平台不支持 Markdown 时可能显示原始符号。",
-            "default": "plain"
+            "options": ["auto", "plain", "markdown"],
+            "labels": ["自动", "纯文本", "Markdown"],
+            "hint": "自动时 QQ 官方机器人使用 Markdown 和按钮，其他机器人使用纯文本。aiocqhttp 固定为纯文本。",
+            "default": "auto"
           },
           "abstract_as_image": {
             "description": "文本模式下单独发送摘要图片",
@@ -209,135 +209,80 @@
         }
       },
       "aiocqhttp": {
-        "description": "平台 · aiocqhttp（OneBot v11）",
         "type": "object",
-        "hint": "文本模式固定为纯文本。仅此平台支持合并转发。",
+        "invisible": true,
         "items": {
-          "display_mode": {
-            "description": "消息形式",
-            "type": "string",
-            "options": ["inherit", "text", "card"],
-            "labels": ["继承上级", "文本", "整篇卡片"],
-            "default": "inherit"
-          },
-          "image_template": {
-            "description": "卡片模板",
-            "type": "string",
-            "default": "",
-            "hint": "留空继承上级模板，填写文件名时省略 .html。"
-          },
-          "abstract_display": {
-            "description": "文本模式下的摘要",
-            "type": "string",
-            "options": ["inherit", "text", "image"],
-            "labels": ["继承上级", "文字", "单独图片"],
-            "default": "inherit"
-          },
-          "use_forward": {
-            "description": "使用合并转发",
-            "type": "bool",
-            "hint": "关闭时逐条发送。",
-            "default": false
-          },
-          "bot_name": {
-            "description": "机器人昵称（合并转发显示）",
-            "type": "string",
-            "default": "ArXiv Bot",
-            "condition": {
-              "use_forward": true
-            }
-          }
+          "display_mode": {"type": "string", "default": null},
+          "image_template": {"type": "string", "default": null},
+          "abstract_display": {"type": "string", "default": null},
+          "use_forward": {"type": "bool", "default": null},
+          "bot_name": {"type": "string", "default": null}
         }
       },
       "qqofficial": {
-        "description": "平台 · QQ 官方机器人",
         "type": "object",
-        "hint": "WebSocket（qq_official）与 Webhook（qq_official_webhook）共用。",
+        "invisible": true,
         "items": {
-          "display_mode": {
-            "description": "消息形式",
-            "type": "string",
-            "options": ["inherit", "text", "card"],
-            "labels": ["继承上级", "文本", "整篇卡片"],
-            "default": "inherit"
-          },
-          "image_template": {
-            "description": "卡片模板",
-            "type": "string",
-            "default": "",
-            "hint": "留空继承上级模板，填写文件名时省略 .html。"
-          },
-          "abstract_display": {
-            "description": "文本模式下的摘要",
-            "type": "string",
-            "options": ["inherit", "text", "image"],
-            "labels": ["继承上级", "文字", "单独图片"],
-            "default": "inherit"
-          },
-          "text_format": {
-            "description": "文本格式",
-            "type": "string",
-            "options": ["inherit", "plain", "markdown"],
-            "labels": ["继承全局", "纯文本", "Markdown"],
-            "default": "markdown"
-          }
+          "display_mode": {"type": "string", "default": null},
+          "image_template": {"type": "string", "default": null},
+          "abstract_display": {"type": "string", "default": null},
+          "text_format": {"type": "string", "default": null}
         }
       },
       "instances": {
-        "description": "机器人实例覆盖",
+        "description": "按机器人设置",
         "type": "template_list",
-        "hint": "选择任一会话来定位机器人，设置对该机器人所有群聊和私聊生效。每个机器人只需添加一次。",
+        "hint": "每个机器人只添加一次，设置对它的全部群聊和私聊生效。可发送 /arxiv status 查看机器人 ID。",
         "default": [],
         "templates": {
           "instance": {
             "name": "机器人实例",
-            "display_item": "session",
+            "display_item": "bot_id",
             "items": {
-              "session": {
+              "bot_id": {
                 "type": "string",
-                "description": "机器人所在会话",
-                "_special": "umo",
-                "hint": "可手动输入 UMO，如 qq_napcat_test:GroupMessage:123456。",
+                "description": "机器人 ID",
+                "hint": "填写 AstrBot「机器人」中的实例 ID，例如 napcat_lab。",
                 "default": ""
               },
               "text_format": {
                 "description": "文本格式（aiocqhttp 固定为纯文本）",
                 "type": "string",
                 "options": ["inherit", "plain", "markdown"],
-                "labels": ["继承上级", "纯文本", "Markdown"],
+                "labels": ["跟随全局", "纯文本", "Markdown"],
                 "default": "inherit"
               },
               "bot_name": {
                 "description": "合并转发昵称（仅 aiocqhttp）",
                 "type": "string",
                 "default": "",
-                "hint": "留空继承平台昵称。"
+                "hint": "留空使用 ArXiv Bot。"
               },
               "display_mode": {
                 "description": "消息形式",
                 "type": "string",
                 "options": ["inherit", "text", "card"],
-                "labels": ["继承上级", "文本", "整篇卡片"],
+                "labels": ["跟随全局", "文本", "整篇卡片"],
                 "default": "inherit"
               },
               "image_template": {
                 "description": "卡片模板",
                 "type": "string",
                 "default": "",
-                "hint": "留空继承上级模板，填写文件名时省略 .html。"
+                "hint": "留空跟随全局模板，填写文件名时省略 .html。"
               },
               "abstract_display": {
                 "description": "文本模式下的摘要",
                 "type": "string",
                 "options": ["inherit", "text", "image"],
-                "labels": ["继承上级", "文字", "单独图片"],
+                "labels": ["跟随全局", "文字", "单独图片"],
                 "default": "inherit"
               },
               "forward_mode": {
                 "description": "合并转发（仅 aiocqhttp）",
                 "type": "string",
                 "options": ["inherit", "on", "off"],
-                "labels": ["继承上级", "合并转发", "逐条发送"],
+                "labels": ["默认逐条发送", "合并转发", "逐条发送"],
                 "default": "inherit"
               }
             }

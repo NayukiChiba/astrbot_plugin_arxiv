@@ -131,49 +131,30 @@ class ArxivPlugin(Star):
         return self._storage_cfg.get("store_papers", True)
 
     def _platform_settings(self, platform_name: str, platform_id: str = "") -> dict:
-        """获取指定平台的发送设置。
-
-        合并顺序：默认配置 < 平台类型配置 < 机器人实例条目（优先级最高）。
-        qq_official_webhook 与 qq_official 共用 qqofficial 配置块。
-
-        强制规则（不受配置影响）：
-        - aiocqhttp 仅支持纯文本，text_format 始终为 plain；
-        - 合并转发仅 aiocqhttp 支持，其他平台 use_forward 始终为 False。
-
-        Args:
-            platform_name: 平台类型名，如 aiocqhttp、qq_official_webhook。
-            platform_id: 平台实例 ID（UMO 第一段），用于匹配实例级适配条目。
-
-        Returns:
-            合并后的平台设置字典，含 text_format、use_forward 等键。
-        """
-        platform_cfg = self._platform_cfg
-        settings = dict(platform_cfg.get("default", {}))
-        key = "qqofficial" if platform_name in _QQ_OFFICIAL_PLATFORMS else platform_name
-        layers = (
-            [platform_cfg.get(key, {})] if key in ("aiocqhttp", "qqofficial") else []
-        )
-        for entry in platform_cfg.get("instances", []):
-            if platform_id and entry.get("session", "").split(":", 1)[0] == platform_id:
-                layers.append(entry)
-
-        for layer in layers:
+        """Resolve defaults and overrides by bot ID, then enforce adapter limits."""
+        settings = dict(self._platform_cfg.get("default", {}))
+        for entry in self._platform_cfg.get("instances", []):
+            if not platform_id or entry.get("bot_id") != platform_id:
+                continue
             for field in ("image_template", "bot_name"):
-                if layer.get(field):
-                    settings[field] = layer[field]
-            if layer.get("text_format") in ("plain", "markdown"):
-                settings["text_format"] = layer["text_format"]
-            if layer.get("display_mode") in ("text", "card"):
-                settings["send_as_image"] = layer["display_mode"] == "card"
-            if layer.get("abstract_display") in ("text", "image"):
-                settings["abstract_as_image"] = layer["abstract_display"] == "image"
-            if "use_forward" in layer:
-                settings["use_forward"] = layer["use_forward"]
-            if layer.get("forward_mode") in ("on", "off"):
-                settings["use_forward"] = layer["forward_mode"] == "on"
+                if entry.get(field):
+                    settings[field] = entry[field]
+            if entry.get("text_format") in ("plain", "markdown"):
+                settings["text_format"] = entry["text_format"]
+            if entry.get("display_mode") in ("text", "card"):
+                settings["send_as_image"] = entry["display_mode"] == "card"
+            if entry.get("abstract_display") in ("text", "image"):
+                settings["abstract_as_image"] = entry["abstract_display"] == "image"
+            if entry.get("forward_mode") in ("on", "off"):
+                settings["use_forward"] = entry["forward_mode"] == "on"
 
+        if settings.get("text_format", "auto") == "auto":
+            settings["text_format"] = (
+                "markdown" if platform_name in _QQ_OFFICIAL_PLATFORMS else "plain"
+            )
         if platform_name == "aiocqhttp":
             settings["text_format"] = "plain"
+            settings.setdefault("use_forward", False)
         else:
             settings["use_forward"] = False
         return settings
@@ -182,7 +163,7 @@ class ArxivPlugin(Star):
         """获取事件所属平台实例的生效发送设置。"""
         return self._platform_settings(
             event.get_platform_name(),
-            event.unified_msg_origin.split(":", 1)[0],
+            event.get_platform_id(),
         )
 
     def _settings_for_session(self, session: str, text_format: str = "auto") -> dict:
@@ -253,17 +234,82 @@ class ArxivPlugin(Star):
                 target[key] = value
                 moved = True
 
-        for entry in platform.get("instances", []):
-            if not entry.get("__template_key"):
-                entry["__template_key"] = "instance"
-                moved = True
-            if "use_forward" in entry:
-                entry["forward_mode"] = "on" if entry.pop("use_forward") else "off"
-                moved = True
+        if self._migrate_bot_settings(platform):
+            moved = True
 
         if moved and hasattr(self.config, "save_config"):
             self.config.save_config()
             logger.info("Migrated arXiv plugin configuration.")
+
+    def _migrate_bot_settings(self, platform: dict) -> bool:
+        """Snapshot legacy adapter settings for existing bots, including offline bots."""
+        previous = platform.get("instances", [])
+        entries = {}
+        for row in previous:
+            bot_id = (
+                row.get("bot_id") or (row.get("session") or "").split(":", 1)[0]
+            ).strip()
+            if not bot_id:
+                continue
+            # Old configurations could have several chat rows for a single bot.
+            entry = entries.setdefault(
+                bot_id, {"__template_key": "instance", "bot_id": bot_id}
+            )
+            for key, value in row.items():
+                if key in ("session", "bot_id", "__template_key"):
+                    continue
+                if key == "use_forward":
+                    key, value = "forward_mode", "on" if value else "off"
+                if key not in entry or value not in ("inherit", "", None):
+                    entry[key] = value
+
+        old = {}
+        for key in ("aiocqhttp", "qqofficial"):
+            layer = platform.pop(key, None) or {}
+            old[key] = {
+                k: v for k, v in layer.items() if v not in (None, "", "inherit")
+            }
+        if any(old.values()):
+            defaults = platform["default"]
+            if (
+                defaults.get("text_format") == "plain"
+                and old["qqofficial"].get("text_format") == "markdown"
+            ):
+                defaults["text_format"] = "auto"
+
+            # Plugins can initialize before AstrBot starts the adapters.
+            manager = getattr(self.context, "platform_manager", None)
+            bots = {
+                item["id"]: item["type"]
+                for item in getattr(manager, "platforms_config", [])
+                if item.get("id") and item.get("type")
+            }
+            for instance in getattr(manager, "platform_insts", []):
+                meta = instance.meta()
+                bots[meta.id] = meta.name
+            for bot_id, name in bots.items():
+                key = "qqofficial" if name in _QQ_OFFICIAL_PLATFORMS else name
+                layer = old.get(key, {}).copy()
+                if layer.pop("use_forward", False):
+                    layer["forward_mode"] = "on"
+                if layer.get("bot_name") == "ArXiv Bot":
+                    layer.pop("bot_name")
+                if (
+                    layer.get("text_format") == "markdown"
+                    and defaults.get("text_format", "auto") == "auto"
+                ):
+                    layer.pop("text_format")
+                if not layer:
+                    continue
+                entry = entries.setdefault(
+                    bot_id, {"__template_key": "instance", "bot_id": bot_id}
+                )
+                for field, value in layer.items():
+                    if entry.get(field) in (None, "", "inherit"):
+                        entry[field] = value
+
+        platform["instances"] = list(entries.values())
+        return bool(any(old.values()) or previous != platform["instances"])
 
     # ── 生命周期 ──────────────────────────────────────────────
 
@@ -1310,8 +1356,9 @@ class ArxivPlugin(Star):
             f"🔗 自动获取 arXiv 链接: {'开启' if self._arxiv_cfg.get('auto_fetch_links', True) else '关闭'}",
             f"⏰ 推送时间: {push_time} ({timezone})",
             f"🎯 目标会话: {len(targets)} 个",
-            f"📨 发送模式: {mode_display}（当前平台）",
-            f"🔤 文本格式: {text_format_display}（当前平台）",
+            f"🆔 机器人 ID: {event.get_platform_id()}",
+            f"📨 发送模式: {mode_display}（当前机器人）",
+            f"🔤 文本格式: {text_format_display}（当前机器人）",
             f"🌅 按图发送: {'开启' if platform_cfg.get('send_as_image') else '关闭'}",
             f"📝 摘要模式: {abstract_display}",
             f"🖼️ PDF 截图: {'开启' if self._send_cfg.get('screenshot_pdf') else '关闭'}",
