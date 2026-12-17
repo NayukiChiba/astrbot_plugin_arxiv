@@ -36,6 +36,14 @@ Under **获取与发送**, choose the latest papers, a keyword search or an arXi
 
 Use the moon or sun icon to switch themes. On narrow screens the paper details appear below the list.
 
+## Preview the paper card
+
+Select a paper under **获取与发送**, choose **卡片图片** and click **预览样式**. If your bot uses a custom template, enter `default` under **本次发送选项 → 卡片模板**. This preview includes metadata and an optional abstract. Full delivery can also include an AI summary, as shown below, and the first PDF page.
+
+![Example of the default paper card](../images/paper-card.jpg)
+
+To keep using cards, change the global or per-bot settings under **消息展示与机器人适配**. Reloading upgrades untouched copies of the previous default template. To keep a customized `default.html` alongside the new design, rename your copy and reload the plugin.
+
 ## Settings
 
 | Section | Scope |

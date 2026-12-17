@@ -119,7 +119,13 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 ## 自定义卡片模板
 
-按图发送（`send_as_image`）使用 HTML + Jinja2 模板渲染论文卡片。插件首次启动时会把内置模板复制到**插件数据目录**下的 `templates/` 文件夹（如 `data/plugin_data/astrbot_plugin_arxiv/templates/`），不会覆盖已有文件：
+默认卡片使用深蓝日出刊头，标题、作者、摘要和 AI 总结分区展示。启用「发送 PDF 首页截图」后，首页会附在正文下方。插画和样式都内嵌在模板中。
+
+<img src="docs/images/paper-card.jpg" width="440" alt="Visual Attention Network 中文论文卡片示例">
+
+在「消息展示与机器人适配」中开启「整篇渲染为卡片」，模板名选 `default`。也可以只为一个机器人选择「整篇卡片」。
+
+插件重载时会将内置 HTML + Jinja2 模板安装到插件数据目录（如 `data/plugin_data/astrbot_plugin_arxiv/templates/`）。与旧版原文件完全相同的 `default.html` 会自动升级，修改过的文件会保留。
 
 - 修改 `default.html` 可调整默认卡片样式
 - 添加自己的 `.html` 模板文件后，将 `image_template` 配置为文件名（不含后缀）即可启用
