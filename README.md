@@ -12,8 +12,8 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 - **学科分类筛选** — 支持选择 arXiv 学科分类（cs.AI、cs.LG、math.CO 等）
 - **关键词标签** — 支持自定义关键词标签进行模糊匹配
 - **目标会话** — 支持 UMO 会话列表，可通过指令快捷添加/移除
-- **发送模式** — 合并转发（仅 aiocqhttp）和逐条发送，按目标平台自动适配
-- **平台适配** — 文本格式、合并转发等按平台类型独立配置，QQ 官方机器人默认 Markdown
+- **按机器人设置** — 同一平台的多个机器人可独立选择卡片、模板和文本格式，aiocqhttp 还可分别设置合并转发和昵称
+- **QQ 官方机器人** — 帮助菜单支持七个操作，搜索和最新论文结果可逐篇点击获取 PDF
 - **按图发送** — 论文元信息、摘要与 AI 总结可合并渲染为一张 HTML 卡片图片发送
 - **WebUI 控制台** — 插件页面查看已发送论文、下载 PDF、手动获取 / 预览 / 发送论文
 - **论文库存储** — 已发送论文与 PDF 可保存到插件数据目录，支持按保留天数自动清理
@@ -36,7 +36,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 | `/arxiv add_session` | 将当前会话添加为定时推送目标 |
 | `/arxiv remove_session` | 将当前会话从推送目标中移除 |
 
-> **提示：** 合并转发模式需平台支持（如 QQ），WebUI 内置聊天不支持显示合并转发消息，请关闭 `use_forward` 选项。
+> 在 QQ 官方机器人中试试 `/arxiv search attention 2`。点击某篇论文下方的「获取 PDF」即可发出对应的 `/arxiv get` 指令。关闭「附带 PDF 文件」时按钮显示「获取详情」。
 
 ## 使用示例
 
@@ -72,18 +72,18 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 | 论文获取 `arxiv_config` | 学科 `categories=["cs.AI"]`，关键词 `tags=[]`，获取篇数 `max_results=1`，自动获取链接 `auto_fetch_links=true` |
 | 定时推送 `push_config` | `push_time=09:00`，`push_timezone=Asia/Shanghai`，目标 `target_sessions=[]`，去重记录 `history_retention_days=30` |
 | 发送内容 `send_config` | 摘要 `send_abstract=true`，AI 总结 `llm_summarize=false`，首页截图 `screenshot_pdf=true`，附件 `attach_pdf=true` |
-| 消息展示与平台适配 `platform_config` | 全局默认 `default`、平台 `aiocqhttp` 和 `qqofficial`、实例列表 `instances` |
+| 消息展示与机器人适配 `platform_config` | 全局默认 `default`、按机器人 ID 配置的列表 `instances` |
 | AI 处理 `llm_config` | 摘要 `abstract_mode=original`，可选 `llm_chinese`。翻译模型 `translate_provider_id`、总结模型 `summarize_provider_id` 和提示词 `llm_summary_prompt` 默认留空 |
 | 网络与 PDF 处理 `network_config` | `timeout_seconds=30`，`pdf_mirrors` 见上文，`max_pdf_size_mb=20`，`screenshot_dpi=150` |
 | 论文库存储 `storage_config` | `store_papers=true`，`paper_retention_days=7`。关闭并保存将清空论文库，不影响推送去重记录 |
 
-### 消息展示与平台适配
+### 消息展示与机器人适配
 
-**单次发送 > 机器人实例 > 平台类型 > 全局默认**，每个字段独立生效。实例通过会话 UMO 第一段识别，对该机器人全部会话有效。
+各字段的优先级为 **单次发送 > 机器人设置 > 全局默认**。在目标聊天发送 `/arxiv status` 查看 AstrBot 机器人 ID，在「按机器人设置」中选择或填写该 ID。每个机器人只需添加一次，设置覆盖它的全部群聊和私聊。定时推送的目标仍按会话管理。
 
-- 全局默认使用纯文本 `text_format=plain`，整篇卡片 `send_as_image` 和单独摘要图片 `abstract_as_image` 默认关闭，`image_template=default`。
-- 平台和实例可指定 `display_mode`（`inherit`、`text`、`card`）、`abstract_display`（`inherit`、`text`、`image`）和模板名。空模板名继承上级。卡片模式下摘要直接并入卡片。
-- QQ 官方及 Webhook 共用 `qqofficial`，默认 Markdown。aiocqhttp 文本固定为纯文本，仅此平台可开启合并转发 `use_forward`，昵称 `bot_name` 默认为 `ArXiv Bot`。实例的 `forward_mode` 可选 `inherit`、`on` 或 `off`。
+- 全局文本格式默认为自动（`text_format=auto`）。QQ 官方机器人及 Webhook 默认使用 Markdown 和按钮，其他机器人默认使用纯文本。
+- 机器人可以单独选择文本或整篇卡片、摘要展示方式及模板。模板名留空时使用全局模板。卡片会包含已开启的摘要。
+- 仅 aiocqhttp 支持合并转发，文本固定为纯文本。每个机器人独立设置 `forward_mode`（默认逐条、开启或关闭）和昵称 `bot_name`（默认 `ArXiv Bot`）。[查看双机器人配置示例](docs/zh/settings.md#让两个机器人以不同形式推送)。
 - 总结优先使用 PDF 首页截图，截图生成失败时尝试提取文本。关闭「发送 PDF 首页截图」后，模型用图不会随消息发送或嵌入卡片。
 
 ## WebUI 控制台
