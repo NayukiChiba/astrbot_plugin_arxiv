@@ -170,6 +170,7 @@ async function selectLibraryPaper(index) {
 
 function updateDeleteButton() {
   const btn = $("btn-delete-selected");
+  $("delete-confirm").classList.add("hidden");
   const n = libraryState.selected.size;
   btn.classList.toggle("hidden", n === 0);
   btn.textContent = n > 0 ? `删除选中（${n}）` : "删除选中";
@@ -342,8 +343,7 @@ async function onLibraryClick(event) {
 async function deleteSelected() {
   const ids = [...libraryState.selected];
   if (!ids.length) return;
-  if (!confirm(`确认删除选中的 ${ids.length} 篇论文及其 PDF / 截图 / 卡片？`)) return;
-  const btn = $("btn-delete-selected");
+  const btn = $("btn-confirm-delete");
   btn.disabled = true;
   try {
     const res = await bridge.apiPost("papers/delete", { arxiv_ids: ids });
@@ -805,7 +805,13 @@ function bindEvents() {
   });
 
   $("library-list").addEventListener("click", onLibraryClick);
-  $("btn-delete-selected").addEventListener("click", deleteSelected);
+  $("btn-delete-selected").onclick = () => {
+    $("delete-message").textContent = `删除选中的 ${libraryState.selected.size} 篇论文及其 PDF、截图与卡片？此操作无法撤销。`;
+    $("delete-confirm").classList.remove("hidden");
+    $("btn-cancel-delete").focus();
+  };
+  $("btn-cancel-delete").onclick = () => $("delete-confirm").classList.add("hidden");
+  $("btn-confirm-delete").onclick = deleteSelected;
   $("btn-detail-pdf").addEventListener("click", async () => {
     if (state.detail?.pdf_file) {
       await bridge.download("papers/pdf", { arxiv_id: state.detailId }, state.detail.pdf_file);
