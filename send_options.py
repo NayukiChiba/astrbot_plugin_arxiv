@@ -11,23 +11,22 @@ from dataclasses import dataclass, field
 from astrbot.api.event import MessageChain
 
 from .arxiv_client import ArxivPaper
+from .image_render import DEFAULT_TEMPLATE_NAME
 
 
-@dataclass
+@dataclass(frozen=True)
 class SendOptions:
-    """一次发送的覆盖选项。
-
-    Display fields are resolved per destination. Optional content switches
-    inherit the global settings unless overridden for a manual send.
-    """
+    """Resolved content, presentation and delivery options for one destination."""
 
     text_format: str = "plain"
     send_as_image: bool = False
     abstract_as_image: bool = False
-    attach_pdf: bool | None = None
-    screenshot_pdf: bool | None = None
-    send_abstract: bool | None = None
-    image_template: str | None = None
+    attach_pdf: bool = True
+    screenshot_pdf: bool = True
+    send_abstract: bool = True
+    image_template: str = DEFAULT_TEMPLATE_NAME
+    use_forward: bool = False
+    bot_name: str = "ArXiv Bot"
 
 
 @dataclass

@@ -18,19 +18,41 @@ QQ_OFFICIAL_PLATFORMS = {
 
 
 def resolve_bot_settings(
-    platform: dict, platform_name: str, platform_id: str = ""
+    config: AstrBotConfig,
+    platform_name: str,
+    platform_id: str = "",
+    *,
+    overrides: dict | None = None,
 ) -> dict:
-    """Apply per-bot overrides followed by the adapter restrictions.
+    """Resolve a delivery without mutating the stored settings.
 
     Args:
-        platform: Presentation defaults and instance overrides.
-        platform_name: Adapter type reported by AstrBot.
-        platform_id: Configured bot ID, if known.
+        config: Live plugin configuration, including content and display defaults.
+        platform_name: Adapter type used to enforce platform capabilities.
+        platform_id: Bot ID used to select presentation overrides.
+        overrides: One-time options from the Web console.
 
     Returns:
-        Effective settings for one destination.
+        Effective content and display settings for one destination.
     """
-    settings = dict(platform.get("default", {}))
+    platform = config.get("platform_config", {})
+    defaults = platform.get("default", {})
+    settings = {
+        key: defaults[key]
+        for key in (
+            "send_as_image",
+            "image_template",
+            "text_format",
+            "abstract_as_image",
+            "bot_name",
+            "use_forward",
+        )
+        if key in defaults
+    }
+    send = config.get("send_config", {})
+    for field in ("attach_pdf", "screenshot_pdf", "send_abstract"):
+        settings[field] = send.get(field, True)
+
     for entry in platform.get("instances", []):
         if not platform_id or entry.get("bot_id") != platform_id:
             continue
@@ -46,15 +68,30 @@ def resolve_bot_settings(
         if entry.get("forward_mode") in ("on", "off"):
             settings["use_forward"] = entry["forward_mode"] == "on"
 
+    # Only these request fields may override saved options for one send.
+    if overrides:
+        for field in ("send_as_image", "attach_pdf", "screenshot_pdf", "send_abstract"):
+            if overrides.get(field) is not None:
+                settings[field] = bool(overrides[field])
+        if template := str(overrides.get("image_template") or "").strip():
+            settings["image_template"] = template
+        if overrides.get("text_format") in ("plain", "markdown"):
+            settings["text_format"] = overrides["text_format"]
+
+    # Adapter constraints also apply to explicit one-time overrides.
     if settings.get("text_format", "auto") == "auto":
         settings["text_format"] = (
             "markdown" if platform_name in QQ_OFFICIAL_PLATFORMS else "plain"
         )
+    elif settings["text_format"] not in ("plain", "markdown"):
+        settings["text_format"] = "plain"
     if platform_name == "aiocqhttp":
         settings["text_format"] = "plain"
         settings.setdefault("use_forward", False)
     else:
         settings["use_forward"] = False
+    if not settings.get("image_template"):
+        settings["image_template"] = image_render.DEFAULT_TEMPLATE_NAME
     return settings
 
 
