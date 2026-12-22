@@ -226,6 +226,11 @@ class ArxivPlugin(Star):
     ) -> int:
         """Deliver and archive a batch. Manual resends leave deduplication unchanged."""
         chains = [chain for result in results for chain in result.chains]
+        chains = qq_help.prepare_chains(
+            chains,
+            bot_settings.resolve_platform_name(self.context, session),
+            markdown=options.text_format == "markdown",
+        )
         await push.send_chains(self.context, session, chains, options)
         if mark_sent and self._history:
             self._history.mark_sent_batch(session, [r.paper.arxiv_id for r in results])
@@ -345,15 +350,19 @@ class ArxivPlugin(Star):
         settings = self._settings_for_event(event)
         options = self._send_options(settings)
         buttons = self._use_qq_buttons(event, settings)
+        platform = event.get_platform_name()
         processor = self._processor()
         forward = []
         for index, paper in enumerate(papers, 1):
-            chains = await processor.build_info_chains(paper, index, options)
-            first = chains[0].chain[0]
+            info = await processor.build_info_chains(paper, index, options)
+            first = info[0].chain[0]
             command = f"get {paper.arxiv_id}"
+            if not buttons and isinstance(first, Plain):
+                first.text += f"\n\n💡 使用 /arxiv {command} 获取完整内容（含 PDF）"
+            chains = qq_help.prepare_chains(
+                info, platform, markdown=options.text_format == "markdown"
+            )
             if not buttons:
-                if isinstance(first, Plain):
-                    first.text += f"\n\n💡 使用 /arxiv {command} 获取完整内容（含 PDF）"
                 if options.use_forward:
                     forward.extend(chains)
                 else:
@@ -364,14 +373,23 @@ class ArxivPlugin(Star):
             is_card = isinstance(first, Image)
             if is_card:
                 yield self._make_result(chains[0])
-            text = f"论文 {index} · {paper.arxiv_id}" if is_card else first.text
+            text = (
+                f"论文 {index} · {paper.arxiv_id}"
+                if is_card
+                else chains[0].chain[0].text
+            )
             label = "获取 PDF" if options.attach_pdf else "获取详情"
             actions = (((command, label), ("search", "继续搜索"), ("help", "主菜单")),)
-            if not await qq_help.send_menu(event, text, actions, seq=index):
-                yield event.plain_result(f"{text}\n\n💡 /arxiv {command}").use_t2i(
-                    False
+            if await qq_help.send_menu(event, text, actions, seq=index):
+                remaining = chains[1:]
+            else:
+                # Re-split the entire abstract using the plain-text escape budget.
+                body = text if is_card else first.text
+                fallback = MessageChain([Plain(f"{body}\n\n💡 /arxiv {command}")])
+                remaining = qq_help.prepare_chains(
+                    [fallback, *info[1:]], platform, markdown=False
                 )
-            for chain in chains[1:]:
+            for chain in remaining:
                 yield self._make_result(chain)
 
         if forward:
@@ -565,6 +583,11 @@ class ArxivPlugin(Star):
         options = self._send_options(platform_cfg)
         results = await self._process_papers([paper], options)
         chains = [chain for r in results for chain in r.chains]
+        chains = qq_help.prepare_chains(
+            chains,
+            event.get_platform_name(),
+            markdown=options.text_format == "markdown",
+        )
         if not chains:
             yield event.plain_result("📭 处理论文时出错。")
             return
