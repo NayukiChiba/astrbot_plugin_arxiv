@@ -14,9 +14,11 @@
 
 ## QQ 官方机器人帮助菜单
 
-1. 按 AstrBot 的 [WebSocket 接入指南](https://docs.astrbot.app/platform/qqofficial/websockets.html) 或 [Webhook 接入指南](https://docs.astrbot.app/platform/qqofficial/webhook.html) 连接机器人。
+1. 使用 AstrBot 内置的 [WebSocket 适配器](https://docs.astrbot.app/platform/qqofficial/websockets.html)、[Webhook 适配器](https://docs.astrbot.app/platform/qqofficial/webhook.html)，或使用 [QQ 官方 V2 适配器](https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter) 的 WebSocket 或 Webhook 实例。
 2. 保持「消息展示与机器人适配 → 全局默认 → 文本格式」为「自动」，或在「按机器人设置」中为目标机器人单独选择 Markdown。
 3. 在 QQ 私聊或群聊发送 `/arxiv help`。需要 @ 的群聊请先 @ 机器人。
+
+V2 使用 QQ 原生命令按钮，无需开启 V2 的回调键盘或命令执行开关，也无需另外安装 `qq-v2-sdk`。如果发送超时或结果未知，插件不会自动补发。换用新机器人 ID 后，请在目标会话重新确认定时推送设置。
 
 | 按钮 | 点击后的操作 |
 | --- | --- |

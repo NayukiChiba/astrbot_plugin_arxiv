@@ -81,7 +81,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 各字段的优先级为 **单次发送 > 机器人设置 > 全局默认**。在目标聊天发送 `/arxiv status` 查看 AstrBot 机器人 ID，在「按机器人设置」中选择或填写该 ID。每个机器人只需添加一次，设置覆盖它的全部群聊和私聊。定时推送的目标仍按会话管理。
 
-- 全局文本格式默认为自动（`text_format=auto`）。QQ 官方机器人及 Webhook 默认使用 Markdown 和按钮，其他机器人默认使用纯文本。
+- 全局文本格式默认为自动（`text_format=auto`）。AstrBot 内置 QQ 官方适配器和 [QQ 官方 V2 适配器](https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter) 均支持 WebSocket 和 Webhook，群聊和私聊默认使用 Markdown 和命令按钮。其他平台默认使用纯文本。
 - 机器人可以单独选择文本或整篇卡片、摘要展示方式及模板。模板名留空时使用全局模板。卡片会包含已开启的摘要。
 - 仅 aiocqhttp 支持合并转发，文本固定为纯文本。每个机器人独立设置 `forward_mode`（默认逐条、开启或关闭）和昵称 `bot_name`（默认 `ArXiv Bot`）。[查看双机器人配置示例](docs/zh/settings.md#让两个机器人以不同形式推送)。
 - 总结优先使用 PDF 首页截图，截图生成失败时尝试提取文本。关闭「发送 PDF 首页截图」后，模型用图不会随消息发送或嵌入卡片。

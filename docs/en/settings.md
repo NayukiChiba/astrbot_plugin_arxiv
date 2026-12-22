@@ -14,9 +14,11 @@ On AstrBot 4.23.0, open **ArXiv Paper Pusher** in the installed plugins list. Co
 
 ## QQ Official help menu
 
-1. Connect your bot through [WebSocket](https://docs.astrbot.app/platform/qqofficial/websockets.html) or [Webhook](https://docs.astrbot.app/platform/qqofficial/webhook.html).
+1. Connect through AstrBot's built-in [WebSocket](https://docs.astrbot.app/platform/qqofficial/websockets.html) or [Webhook](https://docs.astrbot.app/platform/qqofficial/webhook.html) adapter, or use either transport with the [QQ Official V2 adapter](https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter).
 2. Keep **消息展示与机器人适配 → 全局默认 → 文本格式** on **自动**, or select Markdown for a specific bot under **按机器人设置**.
 3. Send `/arxiv help` in a private chat or group. Mention the bot if the group requires it.
+
+V2 uses QQ's native command buttons. You can leave V2's callback keyboard and command execution switches off. No separate `qq-v2-sdk` installation is needed. The plugin won't resend a menu after a timeout or an uncertain delivery. If you change the bot ID, check the scheduled delivery targets for the new instance.
 
 | Buttons | What happens |
 | --- | --- |
