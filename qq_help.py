@@ -3,7 +3,15 @@
 from urllib.parse import quote
 
 from astrbot.api import logger
-from astrbot.api.event import AstrMessageEvent
+from astrbot.api.event import AstrMessageEvent, MessageChain
+from astrbot.api.message_components import Json, Plain
+
+from .settings import QQ_V2_PLATFORMS
+
+# Match the V2 adapter's explicit Markdown and keyboard refusals.
+_MARKDOWN_DENIED = {304036, 40034127}
+_KEYBOARD_DENIED = {305007, 40034029}
+_V2_TEXT_LIMIT = 4096
 
 HELP_ROWS = (
     (("search", "搜索论文"), ("get", "按 ID 获取")),
@@ -26,17 +34,25 @@ async def send_menu(
         event: Incoming QQ Official command.
         content: Markdown body preceding the buttons.
         actions: Rows of command arguments and labels.
-        seq: Unique reply number for this incoming message.
+        seq: Reply number for botpy. V2 allocates its own sequence per source.
 
     Returns:
         True if QQ accepted a menu, False to use the ordinary text reply.
     """
-    from botpy.errors import ForbiddenError, ServerError
-    from botpy.message import C2CMessage, GroupMessage
+    v2 = event.get_platform_name() in QQ_V2_PLATFORMS
+    if v2:
+        scene = event.route.scene
+        if scene not in {"group", "c2c"}:
+            return False
+        private = scene == "c2c"
+    else:
+        from botpy.errors import ForbiddenError, ServerError
+        from botpy.message import C2CMessage, GroupMessage
 
-    source = getattr(event.message_obj, "raw_message", None)
-    if not isinstance(source, (C2CMessage, GroupMessage)):
-        return False
+        source = getattr(event.message_obj, "raw_message", None)
+        if not isinstance(source, (C2CMessage, GroupMessage)):
+            return False
+        private = isinstance(source, C2CMessage)
 
     prefix = event.get_extra("_consumed_wake_prefix", "/")
     base = f"{prefix}arxiv"
@@ -62,7 +78,7 @@ async def send_menu(
                         "permission": {"type": 2},
                         "data": command,
                         # Require explicit confirmation for subscription changes.
-                        "enter": isinstance(source, C2CMessage)
+                        "enter": private
                         and not needs_input
                         and name not in ("add_session", "remove_session"),
                         "unsupport_tips": f"请发送 {command.strip()}",
@@ -78,20 +94,45 @@ async def send_menu(
 
     # AstrBot's portable buttons expose callbacks and URLs only. QQ type 2
     # pre-fills the native composer and also works on hosts without ActionRow.
+    card = {
+        "msg_type": 2,
+        "markdown": {"content": content},
+        "keyboard": {"content": {"rows": rows}},
+    }
+    inline = "\n".join([content, *links])
+    if v2:
+        # A single Json component keeps the keyboard and text in one ledger entry.
+        # Never issue another write if the outcome of the first is uncertain.
+        for message in (
+            MessageChain([Json(card)]),
+            MessageChain([Plain(inline)]).use_markdown(True),
+        ):
+            try:
+                await event.send(message)
+            except RuntimeError as exc:
+                if getattr(exc, "phase", None) != "rejected":
+                    raise
+                code = getattr(exc, "business_code", None)
+                if code in _MARKDOWN_DENIED:
+                    return False
+                if code not in _KEYBOARD_DENIED:
+                    raise
+                if len(inline) > _V2_TEXT_LIMIT:
+                    return False
+            else:
+                event.should_call_llm(True)
+                return True
+        return False
+
     try:
-        response = await source.reply(
-            msg_type=2,
-            msg_seq=seq,
-            markdown={"content": content},
-            keyboard={"content": {"rows": rows}},
-        )
+        response = await source.reply(msg_seq=seq, **card)
     except (ForbiddenError, ServerError):
         logger.info("QQ declined the custom keyboard. Trying inline commands.")
         try:
             response = await source.reply(
                 msg_type=2,
                 msg_seq=seq,
-                markdown={"content": "\n".join([content, *links])},
+                markdown={"content": inline},
             )
         except (ForbiddenError, ServerError):
             logger.warning("QQ declined inline commands. Falling back to text.")

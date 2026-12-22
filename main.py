@@ -243,6 +243,7 @@ class ArxivPlugin(Star):
         mer = MessageEventResult()
         mer.chain = chain.chain
         mer.use_t2i_ = False
+        mer.use_markdown_ = getattr(chain, "use_markdown_", None)
         return mer
 
     @staticmethod
@@ -624,6 +625,8 @@ class ArxivPlugin(Star):
         if self._use_qq_buttons(event, self._settings_for_event(event)):
             if await qq_help.send_menu(event, msg.chain[0].text, qq_help.NAVIGATION):
                 return
+        if event.get_platform_name() in bot_settings.QQ_V2_PLATFORMS:
+            msg.use_markdown_ = False
         yield self._make_result(msg)
 
     @arxiv_group.command("status")
@@ -666,7 +669,10 @@ class ArxivPlugin(Star):
         if self._use_qq_buttons(event, platform_cfg):
             if await qq_help.send_menu(event, text, qq_help.NAVIGATION):
                 return
-        yield event.plain_result(text)
+        result = event.plain_result(text)
+        if event.get_platform_name() in bot_settings.QQ_V2_PLATFORMS:
+            result.use_markdown_ = False
+        yield result
 
     @arxiv_group.command("add_session")
     async def cmd_add_session(self, event: AstrMessageEvent):

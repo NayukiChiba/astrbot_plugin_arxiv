@@ -9,7 +9,8 @@ from astrbot.api.star import Context
 
 from . import image_render
 
-QQ_OFFICIAL_PLATFORMS = {
+QQ_V2_PLATFORMS = {"qq_official_v2", "qq_official_v2_webhook"}
+QQ_OFFICIAL_PLATFORMS = QQ_V2_PLATFORMS | {
     "qq_official",
     "qq_official_webhook",
     "qqofficial",
