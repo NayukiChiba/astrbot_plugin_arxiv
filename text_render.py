@@ -5,12 +5,13 @@ Uses Pillow to render the abstract text into a clean, readable long image.
 
 from __future__ import annotations
 
+import logging
 import textwrap
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from astrbot.api import logger
+logger = logging.getLogger(__name__)
 
 # Rendering settings
 _WIDTH = 800

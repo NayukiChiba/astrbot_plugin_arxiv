@@ -30,16 +30,17 @@ from __future__ import annotations
 
 import hashlib
 import html
+import logging
 import re
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from astrbot.api import logger
-
 from .arxiv_client import ArxivPaper
 from .formatter import format_authors, get_category_display
 from .llm_service import VISION_FAILURE_TEXT
+
+logger = logging.getLogger(__name__)
 
 # 内置模板目录（随插件发布）
 BUILTIN_TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"

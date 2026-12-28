@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,7 +14,7 @@ from datetime import datetime
 import aiohttp
 import feedparser
 
-from astrbot.api import logger
+logger = logging.getLogger(__name__)
 
 ARXIV_API_URL = "https://export.arxiv.org/api/query"
 _API_HEADERS = {"User-Agent": "astrbot-arxiv-plugin/1.0"}

@@ -7,12 +7,13 @@ PyMuPDF 为软依赖 —— 若未安装则相关功能优雅降级。
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from pathlib import Path
 
 import aiohttp
 
-from astrbot.api import logger
+logger = logging.getLogger(__name__)
 
 # 尝试导入 pymupdf，未安装则标记为不可用
 try:
