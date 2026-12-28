@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import datetime
 
+from apscheduler.triggers.cron import CronTrigger
 from astrbot.api import logger
 from astrbot.api.event import MessageChain
 from astrbot.api.star import Context
@@ -13,84 +16,54 @@ from .history import SentHistory
 from .paper_processor import PaperProcessor
 from .send_options import PreparedPaper, ProcessedPaper, SendOptions
 
-_CRON_JOB_NAME = "arxiv_daily_push"
 
-
-def _time_to_cron(time_str: str) -> str:
-    """将 HH:MM 格式的时间字符串转换为 cron 表达式。
-
-    例如 '09:00' -> '0 9 * * *', '14:30' -> '30 14 * * *'
-    """
-    try:
-        parts = time_str.strip().split(":")
-        hour = int(parts[0])
-        minute = int(parts[1]) if len(parts) > 1 else 0
-        return f"{minute} {hour} * * *"
-    except (ValueError, IndexError):
-        logger.warning("无法解析推送时间 '%s'，使用默认 09:00。", time_str)
-        return "0 9 * * *"
-
-
-async def _cleanup_duplicate_jobs(context: Context) -> None:
-    """删除数据库中同名的历史推送任务，避免出现多个未来任务。
-
-    AstrBot 每次 add_basic_job 都会新增一行记录（不按名称去重）。
-    若上次进程异常退出导致 terminate() 未执行，旧记录会遗留在
-    数据库中，WebUI 的「未来任务」页面会将其全部列出。
-    """
-    try:
-        jobs = await context.cron_manager.list_jobs("basic")
-    except Exception:
-        logger.exception("查询历史定时任务失败，跳过同名任务清理。")
-        return
-
-    for job in jobs:
-        if job.name != _CRON_JOB_NAME:
-            continue
-        try:
-            await context.cron_manager.delete_job(job.job_id)
-            logger.info("已清理旧的 ArXiv 定时任务 %s。", job.job_id)
-        except Exception:
-            logger.exception("清理旧的 ArXiv 定时任务 %s 失败。", job.job_id)
-
-
-async def register_job(
-    context: Context, config: dict, handler: Callable[[], Awaitable[None]]
-) -> str | None:
-    """Replace earlier daily jobs for this plugin.
+def daily_trigger(config: dict) -> CronTrigger:
+    """Build the daily schedule.
 
     Args:
-        context: Host managing scheduled jobs.
-        config: Push schedule and time zone.
-        handler: Callback to run at the scheduled time.
+        config: Push time and IANA time zone from the active settings.
 
     Returns:
-        The new job ID, or None if registration failed.
+        Trigger for the configured hour and minute.
     """
-    await _cleanup_duplicate_jobs(context)
-    push_time = config.get("push_time", "09:00")
-    timezone = config.get("push_timezone", "Asia/Shanghai")
-    cron_expr = _time_to_cron(push_time)
+    hour, _, minute = config.get("push_time", "09:00").strip().partition(":")
+    return CronTrigger(
+        hour=int(hour),
+        minute=int(minute or 0),
+        timezone=config.get("push_timezone", "Asia/Shanghai"),
+    )
 
-    try:
-        job = await context.cron_manager.add_basic_job(
-            name=_CRON_JOB_NAME,
-            cron_expression=cron_expr,
-            handler=handler,
-            description=f"ArXiv 每日论文推送 ({push_time})",
-            timezone=timezone,
-            enabled=True,
-            persistent=False,
-        )
-        logger.info(
-            "ArXiv 定时推送已注册: %s (%s)",
-            push_time,
-            timezone,
-        )
-        return job.job_id
-    except Exception:
-        logger.exception("Failed to register the daily arXiv job.")
-        return None
+
+async def run_schedule(
+    config: Callable[[], dict],
+    changed: asyncio.Event,
+    handler: Callable[[], Awaitable[None]],
+) -> None:
+    """Wait for the next local push time or for a schedule change.
+
+    Args:
+        config: Read the current push settings.
+        changed: Signal to recalculate the next run without interrupting delivery.
+        handler: Deliver the daily batch.
+    """
+    while True:
+        changed.clear()
+        try:
+            trigger = daily_trigger(config())
+            now = datetime.now(trigger.timezone)
+            due = trigger.get_next_fire_time(None, now)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            logger.exception("Invalid daily schedule. Waiting for updated settings.")
+            await changed.wait()
+            continue
+
+        try:
+            await asyncio.wait_for(changed.wait(), due.timestamp() - now.timestamp())
+        except TimeoutError:
+            try:
+                await handler()
+            except Exception:
+                logger.exception("Scheduled arXiv delivery failed.")
 
 
 async def session_results(

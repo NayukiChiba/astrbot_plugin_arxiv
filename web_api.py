@@ -261,11 +261,7 @@ class ArxivWebAPI:
             previous.get(k) != plugin._push_cfg.get(k)
             for k in ("push_time", "push_timezone")
         ):
-            try:
-                await plugin._register_cron_job()
-            except Exception:
-                logger.exception("Failed to reschedule arXiv push.")
-                return error_response("配置已保存，但推送任务注册失败", status_code=500)
+            plugin._schedule_changed.set()
         # 关闭存储时清空论文库
         if group == "storage_config" and not values.get("store_papers", True):
             if plugin._paper_store:

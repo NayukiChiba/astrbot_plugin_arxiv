@@ -6,9 +6,9 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
+from contextlib import suppress
 from pathlib import Path
-
-from packaging.version import Version
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
@@ -17,6 +17,7 @@ from astrbot.api.star import Context, Star, StarTools
 from astrbot.core.config.default import VERSION
 from astrbot.core.message.message_event_result import MessageEventResult
 from astrbot.core.star.filter.command import GreedyStr
+from packaging.version import Version
 
 from . import (
     arxiv_client,
@@ -48,7 +49,8 @@ class ArxivPlugin(Star):
         self._temp_dir: Path = Path()
         self._history: SentHistory | None = None
         self._paper_store: PaperStore | None = None
-        self._cron_job_id: str = ""
+        self._schedule_changed = asyncio.Event()
+        self._schedule: asyncio.Task | None = None
         self._bestMirror: str = ""
         self._chat_lookup_lock = asyncio.Lock()
 
@@ -190,16 +192,11 @@ class ArxivPlugin(Star):
         self._bestMirror = await pdf_handler.pickBestMirror(mirrors)
 
         # 注册定时任务
-        await self._register_cron_job()
-
-        logger.info("ArXiv 论文推送插件已初始化。")
-
-    async def _register_cron_job(self) -> None:
-        job_id = await push.register_job(
-            self.context, self._push_cfg, self._scheduled_push
+        self._schedule = asyncio.create_task(
+            push.run_schedule(
+                lambda: self._push_cfg, self._schedule_changed, self._scheduled_push
+            )
         )
-        if job_id is not None:
-            self._cron_job_id = job_id
 
     async def _scheduled_push(self) -> None:
         sessions = self._push_cfg.get("target_sessions", [])
@@ -735,18 +732,9 @@ class ArxivPlugin(Star):
 
     async def terminate(self) -> None:
         """插件卸载时清理定时任务和临时文件。"""
-        if self._cron_job_id:
-            try:
-                await self.context.cron_manager.delete_job(self._cron_job_id)
-                logger.info("ArXiv 定时任务已清理。")
-            except Exception:
-                logger.exception("清理 ArXiv 定时任务失败。")
-
-        # 清理临时文件
-        if self._temp_dir.exists():
-            import shutil
-
-            try:
-                shutil.rmtree(self._temp_dir, ignore_errors=True)
-            except Exception:
-                pass
+        if self._schedule is not None:
+            self._schedule.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._schedule
+        if self._temp_dir != Path():
+            shutil.rmtree(self._temp_dir, ignore_errors=True)

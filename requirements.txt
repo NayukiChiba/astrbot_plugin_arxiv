@@ -2,3 +2,5 @@ aiohttp
 feedparser
 pymupdf
 Pillow
+apscheduler>=3.11,<4
+tzdata
