@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from astrbot.api.event import MessageChain
+from astrbot_plugin.messages import MessageChain
 
 from .arxiv_client import ArxivPaper
 from .image_render import DEFAULT_TEMPLATE_NAME

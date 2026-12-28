@@ -1,18 +1,22 @@
 """LLM 驱动的摘要翻译和论文总结模块。
 
-通过 AstrBot 的 Context.llm_generate() 调用已配置的 LLM 提供商，
+通过 AstrBot 的 PluginContext.models.chat() 调用已配置的 LLM 提供商，
 实现论文摘要的中文翻译和视觉模型论文总结功能。
 """
 
 from __future__ import annotations
 
+import logging
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from astrbot.api import logger
+from astrbot_plugin.conversations import ImagePart, Message, TextPart
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from astrbot.core.star.context import Context
+    from astrbot_plugin import PluginContext
 
 
 # 论文总结 prompt（文本模式）
@@ -66,23 +70,8 @@ ABSTRACT_TRANSLATE_PROMPT = (
 )
 
 
-def _get_default_provider_id(context: Context) -> str:
-    """获取默认的聊天 LLM 提供商 ID。"""
-    try:
-        prov = context.get_using_provider()
-        if prov is not None:
-            meta = prov.meta()
-            if meta and meta.id:
-                logger.info("自动获取到默认 LLM 提供商: %s", meta.id)
-                return meta.id
-        logger.warning("未找到默认 LLM 提供商，请检查 LLM 提供商配置。")
-    except Exception:
-        logger.exception("获取默认 LLM 提供商失败。")
-    return ""
-
-
 async def translate_abstract(
-    context: Context,
+    context: PluginContext,
     abstract: str,
     *,
     provider_id: str = "",
@@ -100,22 +89,13 @@ async def translate_abstract(
     if not abstract:
         return abstract
 
-    pid = provider_id or _get_default_provider_id(context)
-    if not pid:
-        logger.warning("没有可用的 LLM 提供商，摘要翻译回退为原文。")
-        return abstract
-
-    logger.info("使用 LLM 提供商 '%s' 翻译摘要...", pid)
     prompt = ABSTRACT_TRANSLATE_PROMPT.format(abstract=abstract)
 
     try:
-        resp = await context.llm_generate(
-            chat_provider_id=pid,
-            prompt=prompt,
-        )
-        if resp and resp.completion_text:
-            logger.info("摘要翻译成功，%d 字符。", len(resp.completion_text))
-            return resp.completion_text.strip()
+        resp = await context.models.chat(prompt, provider_id=provider_id or None)
+        if resp and resp.content:
+            logger.info("摘要翻译成功，%d 字符。", len(resp.content))
+            return resp.content.strip()
         logger.warning("LLM 返回空内容，摘要翻译回退为原文。")
     except Exception:
         logger.exception("LLM 摘要翻译失败，回退为原文。")
@@ -124,7 +104,7 @@ async def translate_abstract(
 
 
 async def summarize_paper(
-    context: Context,
+    context: PluginContext,
     content: str,
     *,
     provider_id: str = "",
@@ -144,11 +124,6 @@ async def summarize_paper(
     if not content:
         return ""
 
-    pid = provider_id or _get_default_provider_id(context)
-    if not pid:
-        logger.warning("没有可用的 LLM 提供商，无法总结论文。")
-        return ""
-
     template = (
         custom_prompt
         if custom_prompt and "{content}" in custom_prompt
@@ -163,12 +138,9 @@ async def summarize_paper(
     prompt = template.format(content=truncated)
 
     try:
-        resp = await context.llm_generate(
-            chat_provider_id=pid,
-            prompt=prompt,
-        )
-        if resp and resp.completion_text:
-            return resp.completion_text.strip()
+        resp = await context.models.chat(prompt, provider_id=provider_id or None)
+        if resp and resp.content:
+            return resp.content.strip()
     except Exception:
         logger.exception("LLM 论文总结失败。")
 
@@ -176,7 +148,7 @@ async def summarize_paper(
 
 
 async def summarize_paper_vision(
-    context: Context,
+    context: PluginContext,
     screenshot_path: str,
     *,
     provider_id: str = "",
@@ -196,23 +168,18 @@ async def summarize_paper_vision(
     if not screenshot_path:
         return VISION_FAILURE_TEXT
 
-    pid = provider_id or _get_default_provider_id(context)
-    if not pid:
-        logger.warning("没有可用的 LLM 提供商，无法总结论文。")
-        return VISION_FAILURE_TEXT
-
     prompt = custom_prompt or VISION_SUMMARY_PROMPT
-    logger.info("使用视觉模型 '%s' 总结论文...", pid)
 
     try:
-        resp = await context.llm_generate(
-            chat_provider_id=pid,
-            prompt=prompt,
-            image_urls=[screenshot_path],
-            system_prompt=VISION_FAILURE_PROMPT,
-        )
-        if resp and resp.completion_text:
-            summaryText = resp.completion_text.strip()
+        async with context.assets.temporary(Path(screenshot_path)) as image:
+            message = Message(role="user", content=(TextPart(prompt), ImagePart(image)))
+            resp = await context.models.chat(
+                message,
+                provider_id=provider_id or None,
+                system_prompt=VISION_FAILURE_PROMPT,
+            )
+        if resp and resp.content:
+            summaryText = resp.content.strip()
             if VISION_FAILURE_PATTERN.search(summaryText):
                 logger.warning("Vision model reported image recognition failure.")
                 return VISION_FAILURE_TEXT

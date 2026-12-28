@@ -1,10 +1,21 @@
+schema_version: 2
 name: astrbot_plugin_arxiv
 display_name: ArXiv Paper Pusher
 desc: ArXiv 论文搜索与定时推送，支持 LLM 摘要翻译、PDF 处理、合并转发等。
 version: v1.8.0
 author: NayukiChiba
 repo: https://github.com/NayukiChiba/astrbot_plugin_arxiv
-astrbot_version: ">=4.16"
+runtime:
+  api: sdk
+  entrypoint: main:ArxivPlugin
+capabilities:
+  required:
+    - id: message.receive
+    - id: message.send
+    - id: web.route
+  optional:
+    - id: models.chat
+    - id: render.image
 pages:
   - name: arxiv
     title: arXiv 控制台

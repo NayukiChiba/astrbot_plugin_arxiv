@@ -2,8 +2,8 @@
 
 from html import escape
 
-from astrbot.api.event import MessageChain
-from astrbot.api.message_components import Plain
+from astrbot_plugin.message_components import Plain
+from astrbot_plugin.messages import MessageChain
 
 from .settings import QQ_V2_PLATFORMS
 
@@ -28,10 +28,10 @@ def prepare_chains(
 
     result = []
     for chain in chains:
-        if len(chain.chain) != 1 or not isinstance(chain.chain[0], Plain):
+        if len(chain) != 1 or not isinstance(chain[0], Plain):
             result.append(chain)
             continue
-        text = chain.chain[0].text
+        text = chain[0].text
         start = 0
         while start < len(text):
             end = min(start + _V2_TEXT_LIMIT, len(text))
@@ -51,6 +51,6 @@ def prepare_chains(
                     end = boundary + 1
             chunk = text[start:end]
             if chunk.strip():
-                result.append(chain.derive([Plain(chunk)]).use_markdown(markdown))
+                result.append(MessageChain(Plain(chunk)))
             start = end
     return result

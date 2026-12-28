@@ -6,18 +6,17 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 from contextlib import suppress
+from copy import deepcopy
 from pathlib import Path
 
-from astrbot.api import AstrBotConfig, logger
-from astrbot.api.event import AstrMessageEvent, MessageChain, filter
-from astrbot.api.message_components import Plain
-from astrbot.api.star import Context, Star, StarTools
-from astrbot.core.config.default import VERSION
-from astrbot.core.message.message_event_result import MessageEventResult
-from astrbot.core.star.filter.command import GreedyStr
-from packaging.version import Version
+from astrbot_plugin import MessageEvent, Star, lifecycle, on
+from astrbot_plugin.events import MessageType
+from astrbot_plugin.message_components import Plain
+from astrbot_plugin.messages import MessageChain
+from astrbot_plugin.render import RenderOptions
 
 from . import (
     arxiv_client,
@@ -37,53 +36,40 @@ from .send_options import (
     ProcessedPaper,
     SendOptions,
 )
+from .web_api import register_web_routes
 
 
-class ArxivPlugin(Star):
+class ArxivPlugin(Star[dict]):
     """ArXiv 论文推送插件主类。"""
-
-    def __init__(self, context: Context, config: AstrBotConfig) -> None:
-        super().__init__(context)
-        self.config = config
-        self._data_dir: Path = Path()
-        self._temp_dir: Path = Path()
-        self._history: SentHistory | None = None
-        self._paper_store: PaperStore | None = None
-        self._schedule_changed = asyncio.Event()
-        self._schedule: asyncio.Task | None = None
-        self._bestMirror: str = ""
-        self._chat_lookup_lock = asyncio.Lock()
-
-    # ── 便捷配置访问 ──────────────────────────────────────────
 
     @property
     def _arxiv_cfg(self) -> dict:
         """获取 arXiv 论文配置。"""
-        return self.config.get("arxiv_config", {})
+        return self._settings.get("arxiv_config", {})
 
     @property
     def _send_cfg(self) -> dict:
         """获取发送内容配置。"""
-        return self.config.get("send_config", {})
+        return self._settings.get("send_config", {})
 
     @property
     def _push_cfg(self) -> dict:
         """获取定时推送配置。"""
-        return self.config.get("push_config", {})
+        return self._settings.get("push_config", {})
 
     @property
     def _storage_cfg(self) -> dict:
         """获取论文库存储配置。"""
-        return self.config.get("storage_config", {})
+        return self._settings.get("storage_config", {})
 
     @property
     def _llm_cfg(self) -> dict:
         """获取 LLM 赋能配置。"""
-        return self.config.get("llm_config", {})
+        return self._settings.get("llm_config", {})
 
     @property
     def _network_cfg(self) -> dict:
-        return self.config.get("network_config", {})
+        return self._settings.get("network_config", {})
 
     @property
     def _paper_store_enabled(self) -> bool:
@@ -98,24 +84,29 @@ class ArxivPlugin(Star):
         overrides: dict | None = None,
     ) -> dict:
         return bot_settings.resolve_bot_settings(
-            self.config, platform_name, platform_id, overrides=overrides
+            self._settings, platform_name, platform_id, overrides=overrides
         )
 
-    def _settings_for_event(self, event: AstrMessageEvent) -> dict:
+    async def _settings_for_event(self, event: MessageEvent) -> dict:
         """获取事件所属平台实例的生效发送设置。"""
-        return self._platform_settings(
-            event.get_platform_name(),
-            event.get_platform_id(),
-        )
+        await self._remember_bot(event)
+        return self._platform_settings(event.platform.type, event.platform.id)
+
+    async def _remember_bot(self, event: MessageEvent) -> None:
+        bot = event.platform
+        if self._bots.get(bot.id) != bot.type:
+            async with self._settings_lock:
+                bots = {**self._bots, bot.id: bot.type}
+                await self.context.storage.set("bots", bots)
+                self._bots = bots
+                await self._load_settings()
 
     def _settings_for_session(
         self, session: str, *, overrides: dict | None = None
     ) -> dict:
-        name = (
-            bot_settings.resolve_platform_name(self.context, session) if session else ""
-        )
+        bot_id = session.split(":", 1)[0]
         return self._platform_settings(
-            name, session.split(":", 1)[0], overrides=overrides
+            self._bots.get(bot_id, bot_id), bot_id, overrides=overrides
         )
 
     def _options_for_session(
@@ -137,25 +128,20 @@ class ArxivPlugin(Star):
         """
         return self._options_for_session(session, {"text_format": override}).text_format
 
-    # ── 配置迁移 ─────────────────────────────────────────────
-
-    def _migrate_config(self) -> None:
-        bot_settings.migrate_config(
-            self.config, self.context, self._data_dir / "templates"
-        )
-
-    # ── 生命周期 ──────────────────────────────────────────────
-
+    @lifecycle.startup
     async def initialize(self) -> None:
-        """插件初始化：迁移配置、加载历史、设置定时任务、测速选择最优镜像。"""
-        # 初始化数据目录
-        self._data_dir = StarTools.get_data_dir("astrbot_plugin_arxiv")
+        """Initialize the local library, console and daily push task."""
+        self._chat_lookup_lock = asyncio.Lock()
+        self._settings_lock = asyncio.Lock()
+        self._push_lock = asyncio.Lock()
+        self._schedule_changed = asyncio.Event()
+        self._data_dir = self.context.data_dir
         self._temp_dir = self._data_dir / "temp"
         self._temp_dir.mkdir(parents=True, exist_ok=True)
-
-        # 安装内置卡片模板到用户模板目录（不覆盖用户已有模板）
         image_render.install_builtin_templates(self._data_dir / "templates")
-        self._migrate_config()
+        self._bots = await self.context.storage.get("bots", {})
+        self._overrides = await self.context.storage.get("settings", {})
+        await self._load_settings()
 
         # 初始化已发送历史
         retention = self._push_cfg.get("history_retention_days", 30)
@@ -168,50 +154,127 @@ class ArxivPlugin(Star):
         if self._paper_store_enabled:
             removed_papers = self._paper_store.cleanup_old()
             if removed_papers > 0:
-                logger.info("已清理 %d 条过期的论文库记录。", removed_papers)
+                self.logger.info("已清理 %d 条过期的论文库记录。", removed_papers)
         else:
             # 关闭存储时清空已存储的论文与 PDF
             cleared = self._paper_store.clear_all()
             if cleared > 0:
-                logger.info("论文存储已关闭，已清空 %d 条论文库记录。", cleared)
+                self.logger.info("论文存储已关闭，已清空 %d 条论文库记录。", cleared)
 
         # 清理过期记录
         removed = self._history.cleanup_old()
         if removed > 0:
-            logger.info("已清理 %d 条过期的论文发送记录。", removed)
+            self.logger.info("已清理 %d 条过期的论文发送记录。", removed)
 
-        # Earlier hosts have no plugin pages. Keep chat and scheduled delivery independent.
-        if Version(VERSION) >= Version("4.24.1"):
-            from .web_api import register_web_routes
-
-            register_web_routes(self)
-
-        # 测速选择最优 PDF 镜像站
-        mirrors = self._network_cfg.get("pdf_mirrors", ["https://arxiv.org"])
-        logger.info("正在测速 %d 个 PDF 镜像站...", len(mirrors))
-        self._bestMirror = await pdf_handler.pickBestMirror(mirrors)
-
-        # 注册定时任务
+        register_web_routes(self)
+        self._bestMirror = await pdf_handler.pickBestMirror(
+            self._network_cfg.get("pdf_mirrors", [])
+        )
         self._schedule = asyncio.create_task(
             push.run_schedule(
                 lambda: self._push_cfg, self._schedule_changed, self._scheduled_push
             )
         )
 
+    async def _load_settings(self) -> None:
+        # Console edits only apply while the corresponding Host field still matches.
+        base = deepcopy(self.config or {})
+        bot_settings.migrate_config(base, self._bots, self._data_dir / "templates")
+        settings = deepcopy(base)
+        valid = {}
+        for group, entries in self._overrides.items():
+            for key, edit in entries.items():
+                if base.get(group, {}).get(key) == edit["base"]:
+                    settings.setdefault(group, {})[key] = edit["value"]
+                    valid.setdefault(group, {})[key] = edit
+        if valid != self._overrides:
+            await self.context.storage.set("settings", valid)
+        self._overrides = valid
+        self._base_settings = base
+        self._settings = settings
+
+    @lifecycle.config_changed
+    async def refresh(self, event: lifecycle.ConfigChangedEvent[dict]) -> None:
+        """Apply configuration updates received from Core."""
+        async with self._settings_lock:
+            previous = self._settings
+            await self._load_settings()
+            await self._apply_changes(previous)
+
+    async def _save_settings(self, group: str, values: dict) -> None:
+        """Persist one edit under the caller's settings lock."""
+        previous = self._settings
+        updated = {**previous.get(group, {}), **values}
+        if group == "push_config" and values.keys() & {"push_time", "push_timezone"}:
+            push.daily_trigger(updated)
+        edits = {
+            key: {"base": self._base_settings.get(group, {}).get(key), "value": value}
+            for key, value in updated.items()
+            if self._base_settings.get(group, {}).get(key) != value
+        }
+        overrides = {**self._overrides, group: edits}
+        await self.context.storage.set("settings", overrides)
+        self._overrides = overrides
+        self._settings = {**previous, group: updated}
+        await self._apply_changes(previous)
+
+    async def _apply_changes(self, previous: dict) -> None:
+        if self._push_cfg != previous.get("push_config"):
+            self._history.retention_days = self._push_cfg.get(
+                "history_retention_days", 30
+            )
+            self._schedule_changed.set()
+        if self._storage_cfg != previous.get("storage_config"):
+            self._paper_store.retention_days = self._storage_cfg.get(
+                "paper_retention_days", 7
+            )
+            if not self._paper_store_enabled:
+                self._paper_store.clear_all()
+        if previous.get("network_config", {}).get(
+            "pdf_mirrors"
+        ) != self._network_cfg.get("pdf_mirrors"):
+            self._bestMirror = await pdf_handler.pickBestMirror(
+                self._network_cfg.get("pdf_mirrors", [])
+            )
+
+    async def _render_card(self, template: str, data: dict) -> Path:
+        asset = await self.context.t2i.html(
+            template,
+            data,
+            options=RenderOptions(
+                extra={"full_page": True, "type": "jpeg", "quality": 90}
+            ),
+        )
+        try:
+            downloaded = await self.context.assets.download(asset)
+            return Path(shutil.move(downloaded, self._temp_dir / downloaded.name))
+        finally:
+            await self.context.assets.release(asset)
+
     async def _scheduled_push(self) -> None:
-        sessions = self._push_cfg.get("target_sessions", [])
-        if not sessions or not self._history:
-            return
-        async for session, options, results in push.session_results(
-            sessions,
-            self._history,
-            self._arxiv_cfg,
-            self._processor(),
-            base_options=self._options_for_session(""),
-            options_for_session=self._options_for_session,
-        ):
-            if results:
-                await self._deliver_results(session, results, options)
+        async with self._push_lock:
+            sessions = self._push_cfg.get("target_sessions", [])
+            if not sessions or not self._history:
+                return
+            failures = []
+            async for session, options, results in push.session_results(
+                sessions,
+                self._history,
+                self._arxiv_cfg,
+                self._processor(),
+                base_options=self._options_for_session(""),
+                options_for_session=self._options_for_session,
+            ):
+                if results:
+                    try:
+                        await self._deliver_results(session, results, options)
+                    except Exception:
+                        failures.append(session)
+                        self.logger.exception(
+                            "Failed to deliver papers to %s.", session
+                        )
+            if failures:
+                raise RuntimeError(f"Delivery failed for {len(failures)} session(s)")
 
     async def _deliver_results(
         self,
@@ -223,9 +286,10 @@ class ArxivPlugin(Star):
     ) -> int:
         """Deliver and archive a batch. Manual resends leave deduplication unchanged."""
         chains = [chain for result in results for chain in result.chains]
+        bot_id = session.split(":", 1)[0]
         chains = qq_help.prepare_chains(
             chains,
-            bot_settings.resolve_platform_name(self.context, session),
+            self._bots.get(bot_id, bot_id),
             markdown=options.text_format == "markdown",
         )
         await push.send_chains(self.context, session, chains, options)
@@ -236,17 +300,8 @@ class ArxivPlugin(Star):
                 self._paper_store.record_delivery(
                     result.paper, session, result.artifacts
                 )
-        logger.info("Delivered %d papers to %s.", len(results), session)
+        self.logger.info("Delivered %d papers to %s.", len(results), session)
         return len(chains)
-
-    @staticmethod
-    def _make_result(chain: MessageChain) -> MessageEventResult:
-        """创建一个强制关闭 t2i 的 MessageEventResult。"""
-        mer = MessageEventResult()
-        mer.chain = chain.chain
-        mer.use_t2i_ = False
-        mer.use_markdown_ = getattr(chain, "use_markdown_", None)
-        return mer
 
     @staticmethod
     def _send_options(settings: dict) -> SendOptions:
@@ -267,7 +322,7 @@ class ArxivPlugin(Star):
         """Use the current settings, including changes saved by the Web console."""
         return PaperProcessor(
             context=self.context,
-            html_render=self.html_render,
+            render_card=self._render_card,
             template_dir=self._data_dir / "templates",
             temp_dir=self._temp_dir,
             download_dir=(
@@ -297,27 +352,27 @@ class ArxivPlugin(Star):
         Returns:
             成功处理的论文列表，每项含消息链与处理产物。
         """
-        logger.info("开始处理 %d 篇论文。", len(papers))
+        self.logger.info("开始处理 %d 篇论文。", len(papers))
         results: list[ProcessedPaper] = []
 
         for i, paper in enumerate(papers, 1):
             try:
-                logger.info("处理论文 [%d/%d]: %s", i, len(papers), paper.title)
+                self.logger.info("处理论文 [%d/%d]: %s", i, len(papers), paper.title)
                 chains, artifacts = await self._process_single_paper(
                     paper, index=i, options=options
                 )
                 results.append(
                     ProcessedPaper(paper=paper, chains=chains, artifacts=artifacts)
                 )
-                logger.info(
+                self.logger.info(
                     "论文 %s 处理完成，生成 %d 条消息。",
                     paper.arxiv_id,
                     len(chains),
                 )
             except Exception:
-                logger.exception("处理论文 %s 失败，跳过。", paper.arxiv_id)
+                self.logger.exception("处理论文 %s 失败，跳过。", paper.arxiv_id)
 
-        logger.info("论文处理完毕，成功 %d/%d 篇。", len(results), len(papers))
+        self.logger.info("论文处理完毕，成功 %d/%d 篇。", len(results), len(papers))
         return results
 
     async def _process_single_paper(
@@ -341,48 +396,41 @@ class ArxivPlugin(Star):
         return processed.chains, processed.artifacts
 
     async def _reply_with_results(
-        self, event: AstrMessageEvent, papers: list[arxiv_client.ArxivPaper]
+        self, event: MessageEvent, papers: list[arxiv_client.ArxivPaper]
     ):
         """Keep the result action paired with its paper, including image cards."""
-        settings = self._settings_for_event(event)
+        settings = await self._settings_for_event(event)
         options = self._send_options(settings)
-        platform = event.get_platform_name()
         processor = self._processor()
         forward = []
         for index, paper in enumerate(papers, 1):
             info = await processor.build_info_chains(paper, index, options)
             hint = f"💡 使用 /arxiv get {paper.arxiv_id} 获取完整内容"
-            if isinstance(info[0].chain[0], Plain):
-                info[0].chain[0].text += f"\n\n{hint}"
+            if isinstance(info[0][0], Plain):
+                info[0] = MessageChain(Plain(f"{info[0].text}\n\n{hint}"))
             else:
-                info.append(MessageChain([Plain(hint)]))
+                info.append(MessageChain(Plain(hint)))
             chains = qq_help.prepare_chains(
-                info, platform, markdown=options.text_format == "markdown"
+                info, event.platform.type, markdown=options.text_format == "markdown"
             )
             if options.use_forward:
                 forward.extend(chains)
             else:
                 for chain in chains:
-                    yield self._make_result(chain)
+                    yield event.chain_result(chain)
 
         if forward:
             message, files = formatter.build_forward_nodes(
                 forward, bot_name=options.bot_name
             )
-            yield self._make_result(message)
+            yield event.chain_result(message)
             for chain in files:
-                yield self._make_result(chain)
+                yield event.chain_result(chain)
 
-    # ── 指令处理 ──────────────────────────────────────────────
-
-    @filter.command_group("arxiv")
-    def arxiv_group(self):
-        """ArXiv 论文相关指令组。"""
-
-    @arxiv_group.command("help")
-    async def cmd_help(self, event: AstrMessageEvent):
+    @on.command("arxiv help")
+    async def cmd_help(self, event: MessageEvent):
         """显示帮助信息。"""
-        official = event.get_platform_name() in bot_settings.QQ_OFFICIAL_PLATFORMS
+        await self._remember_bot(event)
         lines = [
             "📖 ArXiv 插件帮助",
             "在「论文获取」开启自动获取后，直接发送 arXiv 论文链接即可，无需 @。",
@@ -397,17 +445,14 @@ class ArxivPlugin(Star):
             "  /arxiv add_session — 将当前会话加入定时推送列表",
             "  /arxiv remove_session — 将当前会话移出推送列表",
         ]
-        help_result = event.plain_result("\n".join(lines))
-        if official:
-            help_result.use_t2i(False)
-            help_result.use_markdown_ = False
-        yield help_result
+        yield event.plain_result("\n".join(lines))
 
-    @arxiv_group.command("search")
-    async def cmd_search(
-        self, event: AstrMessageEvent, query: GreedyStr = GreedyStr("")
-    ):
-        """搜索 arXiv 论文（仅显示信息，不下载 PDF）。用法: /arxiv search <关键词> [数量]"""
+    @on.command("arxiv search")
+    async def cmd_search(self, event: MessageEvent):
+        """Search for a multi-word query with an optional result count."""
+        # SDK scalar command parameters only capture a single token.
+        parts = event.get_message_str().split(maxsplit=2)
+        query = parts[2] if len(parts) == 3 else ""
         if not query.strip():
             yield event.plain_result(
                 "❌ 请提供搜索关键词。用法: /arxiv search <关键词> [数量]\n"
@@ -427,7 +472,7 @@ class ArxivPlugin(Star):
                 max_results = num
                 query = parts[0]
 
-        logger.info("收到搜索请求: '%s'，数量: %d", query, max_results)
+        self.logger.info("收到搜索请求: '%s'，数量: %d", query, max_results)
 
         timeout = self._network_cfg.get("timeout_seconds", 30)
 
@@ -438,15 +483,15 @@ class ArxivPlugin(Star):
                 timeout=timeout,
             )
         except TimeoutError:
-            logger.exception("ArXiv 搜索 '%s' 超时。", query)
+            self.logger.exception("ArXiv 搜索 '%s' 超时。", query)
             yield event.plain_result("❌ 请求超时，请检查网络连接后重试。")
             return
         except Exception:
-            logger.exception("ArXiv 搜索 '%s' 失败。", query)
+            self.logger.exception("ArXiv 搜索 '%s' 失败。", query)
             yield event.plain_result("❌ 搜索失败，请稍后重试。")
             return
 
-        logger.info("搜索 '%s' 返回 %d 篇论文。", query, len(papers))
+        self.logger.info("搜索 '%s' 返回 %d 篇论文。", query, len(papers))
 
         if not papers:
             yield event.plain_result("📭 未找到匹配的论文。")
@@ -455,13 +500,13 @@ class ArxivPlugin(Star):
         # search 只推信息，不走 PDF 流程
         async for result in self._reply_with_results(event, papers):
             yield result
-        logger.info("搜索 '%s' 结果已发送。", query)
+        self.logger.info("搜索 '%s' 结果已发送。", query)
 
-    @filter.event_message_type(
-        filter.EventMessageType.GROUP_MESSAGE | filter.EventMessageType.PRIVATE_MESSAGE
+    @on.message(
+        message_types=(MessageType.GROUP, MessageType.PRIVATE),
+        regex=arxiv_client.ARXIV_LINK,
     )
-    @filter.regex(arxiv_client.ARXIV_LINK.pattern)
-    async def on_arxiv_link(self, event: AstrMessageEvent):
+    async def on_arxiv_link(self, event: MessageEvent):
         """Automatically reply to paper links shared in a group or private chat.
 
         Args:
@@ -472,16 +517,13 @@ class ArxivPlugin(Star):
         """
         if not self._arxiv_cfg.get("auto_fetch_links", True):
             return
-        sender = event.get_sender_id()
-        if sender and sender == str(event.get_self_id()):
-            return
-        # AstrBot has already resolved commands, including aliases and custom
-        # wake prefixes, before invoking any of the matching handlers.
-        if event.get_extra("handlers_parsed_params"):
-            return
-
-        # Two bots in the same group must not keep expanding each other's replies.
         text = event.get_message_str().strip()
+        if event.command or re.match(
+            r"^/?arxiv\s+(?:get|search|latest|help|categories|status|add_session|remove_session)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            return
         if text.removeprefix("## ").startswith(formatter.PAPER_HEADER):
             return
         ids = arxiv_client.ARXIV_LINK.findall(text)
@@ -489,15 +531,9 @@ class ArxivPlugin(Star):
             async for result in self._reply_with_paper(event, arxiv_id):
                 yield result
 
-    @arxiv_group.command("get")
-    async def cmd_get(
-        self, event: AstrMessageEvent, arxiv_id: GreedyStr = GreedyStr("")
-    ):
-        """通过 arXiv ID 或链接获取单篇论文完整内容（含 PDF/截图/摘要）。
-
-        用法: /arxiv get 2501.12345
-              /arxiv get https://arxiv.org/abs/2501.12345
-        """
+    @on.command("arxiv get")
+    async def cmd_get(self, event: MessageEvent, arxiv_id: str = ""):
+        """Fetch a paper by ID or URL, including configured attachments."""
         arxiv_id = arxiv_id.strip()
         if not arxiv_id:
             yield event.plain_result(
@@ -512,7 +548,7 @@ class ArxivPlugin(Star):
         async for result in self._reply_with_paper(event, arxiv_id):
             yield result
 
-    async def _reply_with_paper(self, event: AstrMessageEvent, arxiv_id: str):
+    async def _reply_with_paper(self, event: MessageEvent, arxiv_id: str):
         """Use the same fetch, formatting and delivery settings for both entry points."""
         timeout = self._network_cfg.get("timeout_seconds", 30)
         try:
@@ -521,11 +557,11 @@ class ArxivPlugin(Star):
             async with self._chat_lookup_lock:
                 paper = await arxiv_client.get_paper_by_id(arxiv_id, timeout=timeout)
         except TimeoutError:
-            logger.exception("Timed out fetching paper %s", arxiv_id)
+            self.logger.exception("Timed out fetching paper %s", arxiv_id)
             yield event.plain_result(f"❌ 获取 {arxiv_id} 超时，请稍后重试。")
             return
         except Exception:
-            logger.exception("Failed to fetch paper %s", arxiv_id)
+            self.logger.exception("Failed to fetch paper %s", arxiv_id)
             yield event.plain_result(f"❌ 获取 {arxiv_id} 失败，请稍后重试。")
             return
 
@@ -535,15 +571,15 @@ class ArxivPlugin(Star):
             )
             return
 
-        logger.info("获取论文成功: %s", paper.title)
+        self.logger.info("获取论文成功: %s", paper.title)
 
-        platform_cfg = self._settings_for_event(event)
+        platform_cfg = await self._settings_for_event(event)
         options = self._send_options(platform_cfg)
         results = await self._process_papers([paper], options)
         chains = [chain for r in results for chain in r.chains]
         chains = qq_help.prepare_chains(
             chains,
-            event.get_platform_name(),
+            event.platform.type,
             markdown=options.text_format == "markdown",
         )
         if not chains:
@@ -554,23 +590,23 @@ class ArxivPlugin(Star):
             forwardMsg, fileChains = formatter.build_forward_nodes(
                 chains, bot_name=options.bot_name
             )
-            yield self._make_result(forwardMsg)
+            yield event.chain_result(forwardMsg)
             for fileChain in fileChains:
-                yield self._make_result(fileChain)
+                yield event.chain_result(fileChain)
         else:
             for chain in chains:
-                yield self._make_result(chain)
-        logger.info("论文 '%s' 已发送。", arxiv_id)
+                yield event.chain_result(chain)
+        self.logger.info("论文 '%s' 已发送。", arxiv_id)
 
-    @arxiv_group.command("latest")
-    async def cmd_latest(self, event: AstrMessageEvent):
+    @on.command("arxiv latest")
+    async def cmd_latest(self, event: MessageEvent):
         """手动获取最新论文。用法: /arxiv latest"""
         categories = self._arxiv_cfg.get("categories", ["cs.AI"])
         tags = self._arxiv_cfg.get("tags", [])
         max_results = self._arxiv_cfg.get("max_results", 1)
         timeout = self._network_cfg.get("timeout_seconds", 30)
 
-        logger.info("收到 latest 请求，分类: %s", categories)
+        self.logger.info("收到 latest 请求，分类: %s", categories)
 
         try:
             papers = await arxiv_client.get_latest_papers(
@@ -580,15 +616,15 @@ class ArxivPlugin(Star):
                 timeout=timeout,
             )
         except TimeoutError:
-            logger.exception("ArXiv 获取最新论文超时。")
+            self.logger.exception("ArXiv 获取最新论文超时。")
             yield event.plain_result("❌ 请求超时，请检查网络连接后重试。")
             return
         except Exception:
-            logger.exception("ArXiv 获取最新论文失败。")
+            self.logger.exception("ArXiv 获取最新论文失败。")
             yield event.plain_result("❌ 获取最新论文失败，请稍后重试。")
             return
 
-        logger.info("latest 返回 %d 篇论文。", len(papers))
+        self.logger.info("latest 返回 %d 篇论文。", len(papers))
 
         if not papers:
             yield event.plain_result("📭 当前分类下没有找到论文。")
@@ -597,25 +633,23 @@ class ArxivPlugin(Star):
         # latest 只展示论文信息，不下载 PDF（PDF 仅通过 /arxiv get 获取）
         async for result in self._reply_with_results(event, papers):
             yield result
-        logger.info("latest 结果已发送。")
+        self.logger.info("latest 结果已发送。")
 
-    @arxiv_group.command("categories")
-    async def cmd_categories(self, event: AstrMessageEvent):
+    @on.command("arxiv categories")
+    async def cmd_categories(self, event: MessageEvent):
         """列出所有支持的 arXiv 学科分类。"""
-        msg = formatter.build_categories_chain()
-        if event.get_platform_name() in bot_settings.QQ_V2_PLATFORMS:
-            msg.use_markdown_ = False
-        yield self._make_result(msg)
+        await self._remember_bot(event)
+        yield event.chain_result(formatter.build_categories_chain())
 
-    @arxiv_group.command("status")
-    async def cmd_status(self, event: AstrMessageEvent):
+    @on.command("arxiv status")
+    async def cmd_status(self, event: MessageEvent):
         """显示插件当前配置和状态。"""
         categories = self._arxiv_cfg.get("categories", [])
         tags = self._arxiv_cfg.get("tags", [])
         push_time = self._push_cfg.get("push_time", "09:00")
         timezone = self._push_cfg.get("push_timezone", "Asia/Shanghai")
         targets = self._push_cfg.get("target_sessions", [])
-        platform_cfg = self._settings_for_event(event)
+        platform_cfg = await self._settings_for_event(event)
         use_forward = platform_cfg.get("use_forward", False)
         abstract_mode = self._llm_cfg.get("abstract_mode", "original")
         max_results = self._arxiv_cfg.get("max_results", 1)
@@ -633,7 +667,7 @@ class ArxivPlugin(Star):
             f"🔗 自动获取 arXiv 链接: {'开启' if self._arxiv_cfg.get('auto_fetch_links', True) else '关闭'}",
             f"⏰ 推送时间: {push_time} ({timezone})",
             f"🎯 目标会话: {len(targets)} 个",
-            f"🆔 机器人 ID: {event.get_platform_id()}",
+            f"🆔 机器人 ID: {event.platform.id}",
             f"📨 发送模式: {mode_display}（当前机器人）",
             f"🔤 文本格式: {text_format_display}（当前机器人）",
             f"🌅 按图发送: {'开启' if platform_cfg.get('send_as_image') else '关闭'}",
@@ -643,53 +677,39 @@ class ArxivPlugin(Star):
             f"🤖 LLM 总结: {'开启' if self._send_cfg.get('llm_summarize') else '关闭'}",
         ]
 
-        text = "\n".join(lines)
-        result = event.plain_result(text)
-        if event.get_platform_name() in bot_settings.QQ_V2_PLATFORMS:
-            result.use_markdown_ = False
-        yield result
+        yield event.plain_result("\n".join(lines))
 
-    @arxiv_group.command("add_session")
-    async def cmd_add_session(self, event: AstrMessageEvent):
+    @on.command("arxiv add_session")
+    async def cmd_add_session(self, event: MessageEvent):
         """将当前会话添加为推送目标。用法: /arxiv add_session"""
-        umo = event.unified_msg_origin
+        await self._remember_bot(event)
+        umo = str(event.umo)
+        async with self._settings_lock:
+            targets = self._push_cfg.get("target_sessions", [])
+            if umo in targets:
+                return event.plain_result("ℹ️ 当前会话已在推送列表中。")
+            await self._save_settings(
+                "push_config", {"target_sessions": [*targets, umo]}
+            )
+        return event.plain_result(f"✅ 已添加当前会话到推送列表。\n会话标识: {umo}")
 
-        push_cfg = self.config.get("push_config", {})
-        targets: list[str] = list(push_cfg.get("target_sessions", []))
-        if umo in targets:
-            yield event.plain_result("ℹ️ 当前会话已在推送列表中。")
-            return
+    @on.command("arxiv remove_session")
+    async def cmd_remove_session(self, event: MessageEvent):
+        """Remove the current chat from scheduled deliveries."""
+        umo = str(event.umo)
+        async with self._settings_lock:
+            targets = self._push_cfg.get("target_sessions", [])
+            if umo not in targets:
+                return event.plain_result("ℹ️ 当前会话不在推送列表中。")
+            await self._save_settings(
+                "push_config", {"target_sessions": [s for s in targets if s != umo]}
+            )
+        return event.plain_result("✅ 已从推送列表中移除当前会话。")
 
-        targets.append(umo)
-        push_cfg["target_sessions"] = targets
-        self.config["push_config"] = push_cfg
-        self.config.save_config()
-
-        yield event.plain_result(f"✅ 已添加当前会话到推送列表。\n会话标识: {umo}")
-
-    @arxiv_group.command("remove_session")
-    async def cmd_remove_session(self, event: AstrMessageEvent):
-        """将当前会话从推送目标中移除。用法: /arxiv remove_session"""
-        umo = event.unified_msg_origin
-
-        push_cfg = self.config.get("push_config", {})
-        targets: list[str] = list(push_cfg.get("target_sessions", []))
-        if umo not in targets:
-            yield event.plain_result("ℹ️ 当前会话不在推送列表中。")
-            return
-
-        targets.remove(umo)
-        push_cfg["target_sessions"] = targets
-        self.config["push_config"] = push_cfg
-        self.config.save_config()
-
-        yield event.plain_result("✅ 已从推送列表中移除当前会话。")
-
-    async def terminate(self) -> None:
-        """插件卸载时清理定时任务和临时文件。"""
-        if self._schedule is not None:
-            self._schedule.cancel()
-            with suppress(asyncio.CancelledError):
-                await self._schedule
-        if self._temp_dir != Path():
-            shutil.rmtree(self._temp_dir, ignore_errors=True)
+    @lifecycle.shutdown
+    async def terminate(self, event: lifecycle.ShutdownEvent) -> None:
+        """Stop the daily task before removing temporary media."""
+        self._schedule.cancel()
+        with suppress(asyncio.CancelledError):
+            await self._schedule
+        shutil.rmtree(self._temp_dir, ignore_errors=True)

@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from astrbot.api import AstrBotConfig, logger
-from astrbot.api.star import Context
-
 from . import image_render
 
 QQ_V2_PLATFORMS = {"qq_official_v2", "qq_official_v2_webhook"}
@@ -19,7 +16,7 @@ QQ_OFFICIAL_PLATFORMS = QQ_V2_PLATFORMS | {
 
 
 def resolve_bot_settings(
-    config: AstrBotConfig,
+    config: dict,
     platform_name: str,
     platform_id: str = "",
     *,
@@ -96,24 +93,7 @@ def resolve_bot_settings(
     return settings
 
 
-def resolve_platform_name(context: Context, umo: str) -> str:
-    """从 UMO 解析平台类型名（如 aiocqhttp、qq_official_webhook）。
-
-    UMO 第一段是平台实例 ID（可被用户改名），优先通过
-    context.get_platform_inst 反查平台类型；反查失败时直接返回该 ID。
-    """
-    platform_id = umo.split(":", 1)[0]
-    try:
-        inst = context.get_platform_inst(platform_id)
-        name = inst.meta().name if inst else ""
-        if name:
-            return name
-    except Exception:
-        logger.debug("Platform lookup failed for %s", platform_id)
-    return platform_id
-
-
-def migrate_config(config: AstrBotConfig, context: Context, template_dir: Path) -> None:
+def migrate_config(config: dict, bots: dict[str, str], template_dir: Path) -> None:
     """Move legacy values before initializing services.
 
     AstrBot removes unknown fields before loading the plugin. Hidden schema
@@ -121,14 +101,13 @@ def migrate_config(config: AstrBotConfig, context: Context, template_dir: Path) 
 
     Args:
         config: Live configuration to update.
-        context: Host used to discover configured and running bots.
+        bots: Known platform IDs and adapter types.
         template_dir: Installed templates including user changes.
     """
     platform = config.setdefault("platform_config", {})
     defaults = platform.setdefault("default", {})
     send = config.setdefault("send_config", {})
     network = config.setdefault("network_config", {})
-    moved = False
     for source, target, keys in (
         (config.get("arxiv_config", {}), network, ("pdf_mirrors", "timeout_seconds")),
         (send, network, ("screenshot_dpi", "max_pdf_size_mb")),
@@ -161,10 +140,8 @@ def migrate_config(config: AstrBotConfig, context: Context, template_dir: Path) 
             if value is None or (key == "text_format" and value == "auto"):
                 continue
             target[key] = value
-            moved = True
 
-    if _migrate_bot_settings(platform, context):
-        moved = True
+    _migrate_bot_settings(platform, bots)
 
     # A remaining default.html belongs to the user, so keep its references.
     legacy = template_dir / "default.html"
@@ -172,15 +149,10 @@ def migrate_config(config: AstrBotConfig, context: Context, template_dir: Path) 
         for layer in (defaults, *platform["instances"]):
             if layer.get("image_template") == "default":
                 layer["image_template"] = image_render.DEFAULT_TEMPLATE_NAME
-                moved = True
-
-    if moved and hasattr(config, "save_config"):
-        config.save_config()
-        logger.info("Migrated arXiv plugin configuration.")
 
 
-def _migrate_bot_settings(platform: dict, context: Context) -> bool:
-    """Snapshot legacy adapter settings for existing bots, including offline bots."""
+def _migrate_bot_settings(platform: dict, bots: dict[str, str]) -> None:
+    """Apply legacy adapter defaults to known bots."""
     previous = platform.get("instances", [])
     entries = {}
     for row in previous:
@@ -213,16 +185,6 @@ def _migrate_bot_settings(platform: dict, context: Context) -> bool:
         ):
             defaults["text_format"] = "auto"
 
-        # Plugins can initialize before AstrBot starts the adapters.
-        manager = getattr(context, "platform_manager", None)
-        bots = {
-            item["id"]: item["type"]
-            for item in getattr(manager, "platforms_config", [])
-            if item.get("id") and item.get("type")
-        }
-        for instance in getattr(manager, "platform_insts", []):
-            meta = instance.meta()
-            bots[meta.id] = meta.name
         for bot_id, name in bots.items():
             key = "qqofficial" if name in QQ_OFFICIAL_PLATFORMS else name
             layer = old.get(key, {}).copy()
@@ -245,4 +207,3 @@ def _migrate_bot_settings(platform: dict, context: Context) -> bool:
                     entry[field] = value
 
     platform["instances"] = list(entries.values())
-    return bool(any(old.values()) or previous != platform["instances"])

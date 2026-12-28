@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import base64
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from astrbot.api import logger
-from astrbot.api.event import MessageChain
-from astrbot.api.message_components import File, Image, Plain
-from astrbot.api.star import Context
+from astrbot_plugin import PluginContext
+from astrbot_plugin.message_components import File, Image, Plain
+from astrbot_plugin.messages import MessageChain
 
 from . import (
     arxiv_client,
@@ -22,13 +22,15 @@ from . import (
 )
 from .send_options import PaperArtifacts, PreparedPaper, ProcessedPaper, SendOptions
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class PaperProcessor:
     """Resources for a paper request, independent of command and cron handlers."""
 
-    context: Context
-    html_render: Callable[..., Awaitable[str]]
+    context: PluginContext
+    render_card: Callable[[str, dict], Awaitable[Path]]
     template_dir: Path
     temp_dir: Path
     download_dir: Path
@@ -279,26 +281,15 @@ class PaperProcessor:
                 self.template_dir,
                 image_template,
             )
-            rendered_path = await self.html_render(
-                template_str,
-                data,
-                return_url=False,
-                options={"full_page": True, "type": "jpeg", "quality": 90},
-            )
+            rendered_path = await self.render_card(template_str, data)
         except Exception:
             logger.exception("[%s] 论文卡片渲染失败。", paper.arxiv_id)
             return None, ""
 
-        img_chain = MessageChain()
-        img_chain.chain.append(Image.fromFileSystem(str(rendered_path)))
-        chains = [img_chain]
-
-        # PDF 附件无法并入图片，单独发送
+        chains = [MessageChain(Image.from_file(rendered_path))]
         if pdf_path:
-            pdf_chain = MessageChain()
-            pdf_name = f"{paper.arxiv_id.replace('/', '_')}.pdf"
-            pdf_chain.chain.append(File(name=pdf_name, file=pdf_path))
-            chains.append(pdf_chain)
+            filename = f"{paper.arxiv_id.replace('/', '_')}.pdf"
+            chains.append(MessageChain(File.from_file(pdf_path, filename=filename)))
 
         return chains, str(rendered_path)
 
@@ -344,7 +335,6 @@ class PaperProcessor:
             logger.warning("[%s] 按图发送渲染失败，回退为文本模式。", paper.arxiv_id)
 
         show_in_text = send_abstract and not abstract_as_image
-        info_chain = MessageChain()
         text = formatter.format_paper_text(
             paper,
             index=index,
@@ -352,21 +342,16 @@ class PaperProcessor:
             abstract_text=abstract_text,
             markdown=markdown,
         )
-        info_chain.chain.append(Plain(text))
-        chains.append(info_chain)
+        chains.append(MessageChain(Plain(text)))
 
         if send_abstract and abstract_as_image and abstract_text:
             img_name = f"abstract_{paper.arxiv_id.replace('/', '_')}.png"
             img_path = self.temp_dir / img_name
             rendered = text_render.render_abstract_image(abstract_text, img_path)
             if rendered:
-                img_chain = MessageChain()
-                img_chain.chain.append(Image.fromFileSystem(str(rendered)))
-                chains.append(img_chain)
+                chains.append(MessageChain(Image.from_file(rendered)))
             else:
-                fallback_chain = MessageChain()
                 heading = "### 📝 摘要\n\n" if markdown else "📝 摘要:\n"
-                fallback_chain.chain.append(Plain(f"{heading}{abstract_text}"))
-                chains.append(fallback_chain)
+                chains.append(MessageChain(Plain(f"{heading}{abstract_text}")))
 
         return chains

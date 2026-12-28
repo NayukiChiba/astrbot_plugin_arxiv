@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-from astrbot.api.message_components import File, Image, Node, Nodes, Plain
-from astrbot.core.message.message_event_result import MessageChain
+from astrbot_plugin.message_components import File, Image, Node, Nodes, Plain
+from astrbot_plugin.messages import MessageChain
 
 from .arxiv_client import ARXIV_CATEGORIES, ArxivPaper
 from .llm_service import VISION_FAILURE_TEXT
@@ -195,60 +195,26 @@ def build_paper_chains(
     """
     chains: list[MessageChain] = []
 
-    # 第 1 条消息：论文基本信息（AI 总结只在末尾单独发送，此处不重复）
-    info_chain = MessageChain()
-    text = format_paper_text(
-        paper,
-        index=index,
-        show_abstract=False,
-        markdown=markdown,
-    )
-    info_chain.chain.append(Plain(text))
-    chains.append(info_chain)
-
-    # 第 2 条消息：摘要（图片或文本）
+    text = format_paper_text(paper, index=index, show_abstract=False, markdown=markdown)
+    chains.append(MessageChain(Plain(text)))
     if show_abstract:
-        abstract_chain = MessageChain()
         if abstract_image_path:
-            abstract_chain.chain.append(Image.fromFileSystem(abstract_image_path))
-            chains.append(abstract_chain)
-        else:
-            abs_text = abstract_text or paper.abstract
-            if abs_text:
-                heading = "### 📝 摘要\n\n" if markdown else "📝 摘要:\n"
-                abstract_chain.chain.append(Plain(f"{heading}{abs_text}"))
-                chains.append(abstract_chain)
-
-    # 第 3 条消息：PDF 首页截图
+            chains.append(MessageChain(Image.from_file(abstract_image_path)))
+        elif body := abstract_text or paper.abstract:
+            heading = "### 📝 摘要\n\n" if markdown else "📝 摘要:\n"
+            chains.append(MessageChain(Plain(heading + body)))
     if screenshot_path:
-        screenshot_chain = MessageChain()
-        screenshot_chain.chain.append(Image.fromFileSystem(screenshot_path))
-        chains.append(screenshot_chain)
-
-    # 第 4 条消息：PDF 文件附件
+        chains.append(MessageChain(Image.from_file(screenshot_path)))
     if pdf_path:
-        pdf_chain = MessageChain()
-        pdf_name = f"{paper.arxiv_id.replace('/', '_')}.pdf"
-        pdf_chain.chain.append(File(name=pdf_name, file=pdf_path))
-        chains.append(pdf_chain)
-
-    # 第 5 条消息：AI 总结
+        filename = f"{paper.arxiv_id.replace('/', '_')}.pdf"
+        chains.append(MessageChain(File.from_file(pdf_path, filename=filename)))
     if summary_text:
-        summary_chain = MessageChain()
-        if summary_text == VISION_FAILURE_TEXT:
-            summary_chain.chain.append(Plain(VISION_FAILURE_TEXT))
-        elif markdown:
-            summary_chain.chain.append(Plain(f"### 🤖 AI 总结\n\n{summary_text}"))
-        else:
-            summary_chain.chain.append(Plain(f"🤖 AI 总结:\n{summary_text}"))
-        chains.append(summary_chain)
-
-    # 额外消息（如 PDF 跳过原因等）
+        if summary_text != VISION_FAILURE_TEXT:
+            heading = "### 🤖 AI 总结\n\n" if markdown else "🤖 AI 总结:\n"
+            summary_text = heading + summary_text
+        chains.append(MessageChain(Plain(summary_text)))
     if extra_message:
-        extra_chain = MessageChain()
-        extra_chain.chain.append(Plain(extra_message))
-        chains.append(extra_chain)
-
+        chains.append(MessageChain(Plain(extra_message)))
     return chains
 
 
@@ -275,37 +241,22 @@ def build_forward_nodes(
     nodes: list[Node] = []
     fileChains: list[MessageChain] = []
 
-    # 头部节点
-    header_lines = [f"{PAPER_HEADER} ({len(papers_chains)} 篇)"]
-    header_chain = MessageChain()
-    header_chain.chain.append(Plain("\n".join(header_lines)))
-    nodes.append(Node(content=header_chain.chain, name=bot_name, uin=bot_uin))
-
-    # 每篇论文一个节点，提取 File 组件
+    header = Plain(f"{PAPER_HEADER} ({len(papers_chains)} 篇)")
+    nodes.append(Node(bot_uin, [header], bot_name))
     for chain in papers_chains:
-        filtered: list = []
-        hasFile = False
-        for comp in chain.chain:
-            if isinstance(comp, File):
-                hasFile = True
-            else:
-                filtered.append(comp)
-        if hasFile:
-            fileChains.append(chain)
-        if not filtered:
-            continue
-        nodes.append(Node(content=filtered, name=bot_name, uin=bot_uin))
+        files = [part for part in chain if isinstance(part, File)]
+        content = [part for part in chain if not isinstance(part, File)]
+        if files:
+            fileChains.append(MessageChain(*files))
+        if content:
+            nodes.append(Node(bot_uin, content, bot_name))
 
-    result = MessageChain()
-    result.chain.append(Nodes(nodes=nodes))
-    return result, fileChains
+    return MessageChain(Nodes(nodes)), fileChains
 
 
 def build_no_results_chain() -> MessageChain:
-    """构建无新论文时的提示消息。"""
-    chain = MessageChain()
-    chain.chain.append(Plain("📭 当前没有找到新的论文。"))
-    return chain
+    """Build a notification for an empty result."""
+    return MessageChain(Plain("📭 当前没有找到新的论文。"))
 
 
 def build_categories_chain() -> MessageChain:
@@ -319,6 +270,4 @@ def build_categories_chain() -> MessageChain:
             lines.append(f"\n【{prefix.upper()}】")
         lines.append(f"  {code}: {name}")
 
-    chain = MessageChain()
-    chain.chain.append(Plain("\n".join(lines)))
-    return chain
+    return MessageChain(Plain("\n".join(lines)))

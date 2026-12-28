@@ -3,18 +3,31 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack
+from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 
 from apscheduler.triggers.cron import CronTrigger
-from astrbot.api import logger
-from astrbot.api.event import MessageChain
-from astrbot.api.star import Context
+from astrbot_plugin import PluginContext
+from astrbot_plugin.events import UMO, MessageType
+from astrbot_plugin.message_components import File, Image
+from astrbot_plugin.messages import MessageChain
 
 from . import arxiv_client, formatter
 from .history import SentHistory
 from .paper_processor import PaperProcessor
 from .send_options import PreparedPaper, ProcessedPaper, SendOptions
+
+logger = logging.getLogger(__name__)
+
+MESSAGE_TYPES = {
+    "GroupMessage": MessageType.GROUP,
+    "FriendMessage": MessageType.PRIVATE,
+    "OtherMessage": MessageType.OTHER,
+}
 
 
 def daily_trigger(config: dict) -> CronTrigger:
@@ -139,7 +152,10 @@ async def session_results(
 
 
 async def send_chains(
-    context: Context, session: str, chains: list[MessageChain], options: SendOptions
+    context: PluginContext,
+    session: str,
+    chains: list[MessageChain],
+    options: SendOptions,
 ) -> None:
     """Send a batch, keeping file attachments outside forwarded messages.
 
@@ -149,25 +165,35 @@ async def send_chains(
         chains: Messages in presentation order.
         options: Effective settings for the destination bot.
     """
-    if options.use_forward:
-        forwardMsg, fileChains = formatter.build_forward_nodes(
-            chains,
-            bot_name=options.bot_name,
-        )
-        # 先发合并转发消息
-        try:
-            await context.send_message(session, forwardMsg)
-        except Exception:
-            logger.exception("ArXiv 合并转发消息发送失败。")
-        # 再单独发送被提取出来的 File 链（PDF 附件）
-        for fileChain in fileChains:
-            try:
-                await context.send_message(session, fileChain)
-            except Exception:
-                logger.exception("PDF 文件发送失败 (%s)。", session)
-    else:
+    platform, kind, session_id = session.split(":", 2)
+    message_type = MESSAGE_TYPES.get(kind)
+    if not platform or not session_id or message_type is None:
+        raise ValueError(f"Invalid AstrBot session: {session}")
+
+    umo = UMO(platform, message_type, session_id)
+    # Proactive sends have no event scope. Release uploaded media after delivery.
+    async with AsyncExitStack() as uploads:
+        messages = []
         for chain in chains:
-            try:
-                await context.send_message(session, chain)
-            except Exception:
-                logger.exception("论文消息发送失败 (%s)。", session)
+            parts = []
+            for part in chain:
+                if isinstance(part, (Image, File)) and isinstance(part.source, Path):
+                    asset = await uploads.enter_async_context(
+                        context.assets.temporary(
+                            part.source,
+                            filename=part.filename
+                            if isinstance(part, File)
+                            else part.source.name,
+                            media_type=part.media_type,
+                        )
+                    )
+                    part = replace(part, source=asset)
+                parts.append(part)
+            messages.append(MessageChain(*parts))
+        if options.use_forward:
+            forward, files = formatter.build_forward_nodes(
+                messages, bot_name=options.bot_name
+            )
+            messages = [forward, *files]
+        for message in messages:
+            await context.messages.send(umo, message)
