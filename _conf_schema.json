@@ -197,7 +197,7 @@
             "type": "string",
             "options": ["auto", "plain", "markdown"],
             "labels": ["自动", "纯文本", "Markdown"],
-            "hint": "自动时 QQ 官方机器人使用 Markdown 和按钮，其他机器人使用纯文本。aiocqhttp 固定为纯文本。",
+            "hint": "自动时为 QQ 官方机器人生成 Markdown 文本，其他机器人使用纯文本。aiocqhttp 固定为纯文本。",
             "default": "auto"
           },
           "abstract_as_image": {

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
-from astrbot.api.message_components import Image, Plain
+from astrbot.api.message_components import Plain
 from astrbot.api.star import Context, Star, StarTools
 from astrbot.core.config.default import VERSION
 from astrbot.core.message.message_event_result import MessageEventResult
@@ -346,48 +346,24 @@ class ArxivPlugin(Star):
         """Keep the result action paired with its paper, including image cards."""
         settings = self._settings_for_event(event)
         options = self._send_options(settings)
-        buttons = self._use_qq_buttons(event, settings)
         platform = event.get_platform_name()
         processor = self._processor()
         forward = []
         for index, paper in enumerate(papers, 1):
             info = await processor.build_info_chains(paper, index, options)
-            first = info[0].chain[0]
-            command = f"get {paper.arxiv_id}"
-            if not buttons and isinstance(first, Plain):
-                first.text += f"\n\n💡 使用 /arxiv {command} 获取完整内容（含 PDF）"
+            hint = f"💡 使用 /arxiv get {paper.arxiv_id} 获取完整内容"
+            if isinstance(info[0].chain[0], Plain):
+                info[0].chain[0].text += f"\n\n{hint}"
+            else:
+                info.append(MessageChain([Plain(hint)]))
             chains = qq_help.prepare_chains(
                 info, platform, markdown=options.text_format == "markdown"
             )
-            if not buttons:
-                if options.use_forward:
-                    forward.extend(chains)
-                else:
-                    for chain in chains:
-                        yield self._make_result(chain)
-                continue
-
-            is_card = isinstance(first, Image)
-            if is_card:
-                yield self._make_result(chains[0])
-            text = (
-                f"论文 {index} · {paper.arxiv_id}"
-                if is_card
-                else chains[0].chain[0].text
-            )
-            label = "获取 PDF" if options.attach_pdf else "获取详情"
-            actions = (((command, label), ("search", "继续搜索"), ("help", "主菜单")),)
-            if await qq_help.send_menu(event, text, actions, seq=index):
-                remaining = chains[1:]
+            if options.use_forward:
+                forward.extend(chains)
             else:
-                # Re-split the entire abstract using the plain-text escape budget.
-                body = text if is_card else first.text
-                fallback = MessageChain([Plain(f"{body}\n\n💡 /arxiv {command}")])
-                remaining = qq_help.prepare_chains(
-                    [fallback, *info[1:]], platform, markdown=False
-                )
-            for chain in remaining:
-                yield self._make_result(chain)
+                for chain in chains:
+                    yield self._make_result(chain)
 
         if forward:
             message, files = formatter.build_forward_nodes(
@@ -396,12 +372,6 @@ class ArxivPlugin(Star):
             yield self._make_result(message)
             for chain in files:
                 yield self._make_result(chain)
-
-    def _use_qq_buttons(self, event: AstrMessageEvent, settings: dict) -> bool:
-        return (
-            event.get_platform_name() in bot_settings.QQ_OFFICIAL_PLATFORMS
-            and settings.get("text_format", "markdown") == "markdown"
-        )
 
     # ── 指令处理 ──────────────────────────────────────────────
 
@@ -413,15 +383,6 @@ class ArxivPlugin(Star):
     async def cmd_help(self, event: AstrMessageEvent):
         """显示帮助信息。"""
         official = event.get_platform_name() in bot_settings.QQ_OFFICIAL_PLATFORMS
-        if official and self._use_qq_buttons(event, self._settings_for_event(event)):
-            content = (
-                "## arXiv 论文助手\n"
-                "搜索时补充关键词，获取时补充论文 ID 或链接。\n"
-                "加入或退出推送前，请确认当前会话。"
-            )
-            if await qq_help.send_menu(event, content, qq_help.HELP_ROWS):
-                return
-
         lines = [
             "📖 ArXiv 插件帮助",
             "在「论文获取」开启自动获取后，直接发送 arXiv 论文链接即可，无需 @。",
@@ -642,9 +603,6 @@ class ArxivPlugin(Star):
     async def cmd_categories(self, event: AstrMessageEvent):
         """列出所有支持的 arXiv 学科分类。"""
         msg = formatter.build_categories_chain()
-        if self._use_qq_buttons(event, self._settings_for_event(event)):
-            if await qq_help.send_menu(event, msg.chain[0].text, qq_help.NAVIGATION):
-                return
         if event.get_platform_name() in bot_settings.QQ_V2_PLATFORMS:
             msg.use_markdown_ = False
         yield self._make_result(msg)
@@ -686,9 +644,6 @@ class ArxivPlugin(Star):
         ]
 
         text = "\n".join(lines)
-        if self._use_qq_buttons(event, platform_cfg):
-            if await qq_help.send_menu(event, text, qq_help.NAVIGATION):
-                return
         result = event.plain_result(text)
         if event.get_platform_name() in bot_settings.QQ_V2_PLATFORMS:
             result.use_markdown_ = False
