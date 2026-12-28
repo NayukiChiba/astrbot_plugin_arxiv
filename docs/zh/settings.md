@@ -1,6 +1,6 @@
 # ArXiv 插件设置
 
-在 AstrBot 的「插件 → 已安装」中打开 ArXiv Paper Pusher 的配置。4.23.0 通过这个入口设置，聊天指令和定时推送可独立运行。4.25.0 与 4.30.5 也可进入「arXiv 控制台 → 设置」编辑同一份配置。选择分组索引即可跳到该组。列表每行填写一项，修改完成后点击「保存配置」。
+本分支需要带 SDK Bridge 的 AstrBot。插件管理面板设置基础值。「arXiv 控制台 → 设置」和聊天订阅通过插件 KV 持久化，控制台显示生效配置。管理面板更新某个字段后，该字段以新值为准。每日推送由 Runner 调度，插件卸载时停止。
 
 ![控制台设置分组和导航](../images/settings.png)
 
@@ -12,23 +12,9 @@
 - 沿用 `/arxiv get` 的发送、展示和 AI 设置，可能下载 PDF 或调用模型。学科、关键词、获取篇数和定时推送会话列表不限制链接获取。
 - 发送 `/arxiv status` 查看开关状态。关闭开关并保存后仍可手动使用 `/arxiv get 1706.03762`。仅发送编号不会触发自动获取。
 
-## QQ 官方机器人帮助菜单
+## QQ 官方机器人
 
-1. 使用 AstrBot 内置的 [WebSocket 适配器](https://docs.astrbot.app/platform/qqofficial/websockets.html)、[Webhook 适配器](https://docs.astrbot.app/platform/qqofficial/webhook.html)，或使用 [QQ 官方 V2 适配器](https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter) 的 WebSocket 或 Webhook 实例。
-2. 保持「消息展示与机器人适配 → 全局默认 → 文本格式」为「自动」，或在「按机器人设置」中为目标机器人单独选择 Markdown。
-3. 在 QQ 私聊或群聊发送 `/arxiv help`。需要 @ 的群聊请先 @ 机器人。
-
-V2 使用 QQ 原生命令按钮，无需开启 V2 的回调键盘或命令执行开关，也无需另外安装 `qq-v2-sdk`。如果发送超时或结果未知，插件不会自动补发。换用新机器人 ID 后，请在目标会话重新确认定时推送设置。
-
-| 按钮 | 点击后的操作 |
-| --- | --- |
-| 搜索论文、按 ID 获取 | 在输入框补充关键词、论文 ID 或链接后发送。 |
-| 最新论文、学科分类、插件状态 | 私聊直接发送，群聊确认后发送。分类和状态页还可以返回主菜单。 |
-| 加入推送、退出推送 | 在输入框确认并发送，修改当前会话的订阅。 |
-
-发送 `/arxiv search attention 2` 或 `/arxiv latest` 后，每篇论文都有独立的「获取 PDF」「继续搜索」「主菜单」按钮。「获取 PDF」会带上对应的完整论文编号和版本，执行 `/arxiv get`。私聊直接发送，群聊需确认。关闭「发送内容 → 附带 PDF 文件」后按钮显示「获取详情」。所有指令均经过 AstrBot 的权限检查。
-
-QQ 对[自定义键盘](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html)有单独的开通要求。如果 QQ 拒绝键盘，插件会尝试发送 [Markdown 预填指令](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html)，点击后编辑并发送。两种方式都被拒绝时显示文字指令。选择纯文本的 QQ 机器人、QQ 频道和 OneBot v11 继续使用文字指令。
+在目标机器人发送 `/arxiv status`，插件会记录机器人 ID 和适配器类型，供控制台和后续定时推送使用。SDK 预览版提供文字指令。发送 `/arxiv search attention 2` 后，复制结果中的 `/arxiv get` 指令即可获取对应版本。
 
 ## 在控制台中查看和发送论文
 
@@ -38,7 +24,7 @@ QQ 对[自定义键盘](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/me
 
 ## 预览论文卡片
 
-内置四款模板，从左到右依次为简约（`minimal`）、arXiv 原站（`arxiv`，默认）、日出山脊（`sunrise`）和 AstrBot（`astrbot`）。4.23.0 用户可以直接在插件配置中填写括号里的名称。
+内置四款模板，从左到右依次为简约（`minimal`）、arXiv 原站（`arxiv`，默认）、日出山脊（`sunrise`）和 AstrBot（`astrbot`）。
 
 ![四款模板和选择状态](../images/template-picker.png)
 
@@ -76,6 +62,6 @@ QQ 对[自定义键盘](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/me
 
 ## 从旧版升级
 
-插件加载时将原「消息展示与平台适配」中的平台设置迁移到当时已配置的对应机器人。原有会话条目按机器人 ID 合并，优先保留明确设置。新添加的机器人使用全局默认。
+插件加载时将旧平台设置应用到已识别的机器人。原有会话条目按机器人 ID 合并，优先保留明确设置。新添加的机器人使用全局默认。
 
 旧「ArXiv 论文配置」中的镜像和超时、旧「发送内容」中的 PDF 大小和 DPI 移入「网络与 PDF 处理」。摘要图片、按图发送和模板移入「消息展示与机器人适配 → 全局默认」。旧「LLM 赋能配置」中的总结开关移入「发送内容」，模型及提示词留在「AI 处理」。

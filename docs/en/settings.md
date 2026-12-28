@@ -1,6 +1,6 @@
 # ArXiv plugin settings
 
-On AstrBot 4.23.0, open **ArXiv Paper Pusher** in the installed plugins list. Commands and scheduled delivery work without a plugin page. On 4.25.0 and 4.30.5, you can also use **arXiv 控制台 → 设置** to edit the same settings. Select a section from the index, enter one list item per line and select **保存配置** to save.
+Use an AstrBot build with the SDK Bridge. The plugin manager sets the base configuration. The console shows effective settings and saves edits and chat subscriptions in plugin KV storage. Changing a field in the plugin manager supersedes the saved override for that field. The Runner schedules daily deliveries while the plugin is loaded.
 
 ![Console settings and section index](../images/settings.png)
 
@@ -12,23 +12,9 @@ On AstrBot 4.23.0, open **ArXiv Paper Pusher** in the installed plugins list. Co
 - Delivery, presentation and AI settings follow `/arxiv get`, including any PDF downloads and model calls. Category filters, keywords, result counts and scheduled targets do not apply.
 - Check the switch with `/arxiv status`. Turning it off and saving leaves `/arxiv get 1706.03762` available. A bare ID never triggers an automatic lookup.
 
-## QQ Official help menu
+## QQ Official
 
-1. Connect through AstrBot's built-in [WebSocket](https://docs.astrbot.app/platform/qqofficial/websockets.html) or [Webhook](https://docs.astrbot.app/platform/qqofficial/webhook.html) adapter, or use either transport with the [QQ Official V2 adapter](https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter).
-2. Keep **消息展示与机器人适配 → 全局默认 → 文本格式** on **自动**, or select Markdown for a specific bot under **按机器人设置**.
-3. Send `/arxiv help` in a private chat or group. Mention the bot if the group requires it.
-
-V2 uses QQ's native command buttons. You can leave V2's callback keyboard and command execution switches off. No separate `qq-v2-sdk` installation is needed. The plugin won't resend a menu after a timeout or an uncertain delivery. If you change the bot ID, check the scheduled delivery targets for the new instance.
-
-| Buttons | What happens |
-| --- | --- |
-| 搜索论文, 按 ID 获取 | Enter keywords, a paper ID or a link in the QQ composer and send. |
-| 最新论文, 学科分类, 插件状态 | Send directly in private chats or confirm in groups. Categories and status also offer a shortcut to the main menu. |
-| 加入推送, 退出推送 | Review and send the command to subscribe or unsubscribe the current chat. |
-
-Try `/arxiv search attention 2` or `/arxiv latest`. Each result offers **获取 PDF**, **继续搜索** and **主菜单**. The PDF button sends `/arxiv get` with that paper’s ID and version, directly in private chats or after confirmation in groups. Turning off **发送内容 → 附带 PDF 文件** changes the label to **获取详情**. AstrBot checks permissions for each command.
-
-QQ restricts [custom keyboards](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html). If QQ rejects the keyboard, the bot tries [editable Markdown commands](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html). Tap one to fill the composer and confirm. If QQ rejects both, the bot shows text commands. Plain-text QQ bots, QQ guild channels and OneBot v11 retain text commands.
+Send `/arxiv status` to register the bot ID and adapter type for the console and scheduled deliveries. The SDK preview uses text commands. Try `/arxiv search attention 2` and copy the `/arxiv get` command from a result to fetch that version.
 
 ## Reading and sending papers
 
@@ -40,7 +26,7 @@ Use the moon or sun icon to switch themes. On narrow screens the paper details a
 
 ## Preview the paper card
 
-The four built-in templates are Minimal (`minimal`), arXiv abstract page (`arxiv`, the default), Sunrise (`sunrise`) and AstrBot (`astrbot`). On 4.23.0, enter the template name directly in plugin settings.
+The four built-in templates are Minimal (`minimal`), arXiv abstract page (`arxiv`, the default), Sunrise (`sunrise`) and AstrBot (`astrbot`).
 
 ![Four template thumbnails and the current selection](../images/template-picker.png)
 
@@ -78,6 +64,6 @@ Each field uses the first applicable value from the current send, bot settings a
 
 ## Upgrading
 
-On load, the plugin copies earlier platform settings to the existing bots on each adapter. It combines previous chat entries by bot ID and preserves explicit overrides. New bots use global defaults.
+On load, the plugin copies earlier platform settings to previously identified bots on each adapter. It combines previous chat entries by bot ID and preserves explicit overrides. New bots use global defaults.
 
 On load, the plugin moves mirrors, timeout, PDF size and DPI into network settings. Abstract images, cards and templates move to presentation defaults. The summary switch moves to content, while model settings and prompts stay under AI processing.

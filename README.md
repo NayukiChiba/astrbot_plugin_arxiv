@@ -2,6 +2,12 @@
 
 ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com/AstrBotDevs/AstrBot)。
 
+## SDK 预览版
+
+使用 Python 3.12+ 和带 SDK Bridge 的 AstrBot。在独立测试目录中检出 `AstrBotDevs/AstrBot` 的 `codex/sdk-plugin-bridge` 分支，运行 `uv sync`。将此目录放到测试实例的 `data/plugins/astrbot_plugin_arxiv/`，运行 `uv run main.py`，在 WebChat 发送 `/arxiv help` 和 `/arxiv search attention mechanism 2`。
+
+本地 Runner 按 Core 版本安装 SDK 和本插件的 `requirements.txt`。若单独开发插件，可在插件虚拟环境执行 `python -m pip install "astrbot-plugin-sdk==0.0.1a1" -r requirements.txt`。入口和授权声明见 [metadata.yaml](metadata.yaml)。
+
 ## 功能特性
 
 - **论文搜索** — `/arxiv search <关键词> [数量]` 快速搜索论文，仅返回基本信息，不下载 PDF
@@ -13,7 +19,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 - **关键词标签** — 支持自定义关键词标签进行模糊匹配
 - **目标会话** — 支持 UMO 会话列表，可通过指令快捷添加/移除
 - **按机器人设置** — 同一平台的多个机器人可独立选择卡片、模板和文本格式，aiocqhttp 还可分别设置合并转发和昵称
-- **QQ 官方机器人** — 帮助菜单支持七个操作，搜索和最新论文结果可逐篇点击获取 PDF
+- **QQ 官方机器人** — 搜索和最新论文结果附带可复制的获取指令
 - **按图发送** — 论文元信息、摘要与 AI 总结可合并渲染为一张 HTML 卡片图片发送
 - **WebUI 控制台** — 插件页面查看已发送论文、下载 PDF、手动获取 / 预览 / 发送论文
 - **论文库存储** — 已发送论文与 PDF 可保存到插件数据目录，支持按保留天数自动清理
@@ -27,7 +33,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 | 指令 | 说明 |
 |------|------|
-| `/arxiv help` | 显示帮助，QQ 官方机器人群聊和私聊支持[交互菜单](docs/zh/settings.md#qq-官方机器人帮助菜单) |
+| `/arxiv help` | 显示文字指令和用法 |
 | `/arxiv search <关键词> [数量]` | 搜索 arXiv 论文（仅显示信息，数量可选，默认取配置值，最多 20） |
 | `/arxiv get <arxiv_id or url>` | 通过 arXiv ID 或链接获取单篇论文完整内容（含 PDF 截图/LLM 总结） |
 | `/arxiv latest` | 获取已配置分类的最新论文 |
@@ -35,8 +41,6 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 | `/arxiv status` | 查看插件配置和状态 |
 | `/arxiv add_session` | 将当前会话添加为定时推送目标 |
 | `/arxiv remove_session` | 将当前会话从推送目标中移除 |
-
-> 在 QQ 官方机器人中试试 `/arxiv search attention 2`。点击某篇论文下方的「获取 PDF」即可发出对应的 `/arxiv get` 指令。关闭「附带 PDF 文件」时按钮显示「获取详情」。
 
 ## 使用示例
 
@@ -65,7 +69,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 ## 配置说明
 
-在 AstrBot 插件管理面板或「ArXiv 控制台 → 设置」中修改同一份配置。升级后首次加载自动迁移旧值。查看[配置步骤与迁移说明](docs/zh/settings.md)或 [English guide](docs/en/settings.md)。
+AstrBot 插件管理面板提供基础配置。「arXiv 控制台 → 设置」和聊天订阅写入插件 KV，控制台显示生效值。在管理面板改动同一字段时，新的基础值优先。查看[配置步骤与迁移说明](docs/zh/settings.md)或 [English guide](docs/en/settings.md)。
 
 | 分组 | 配置项和默认值 |
 | --- | --- |
@@ -81,20 +85,14 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 各字段的优先级为 **单次发送 > 机器人设置 > 全局默认**。在目标聊天发送 `/arxiv status` 查看 AstrBot 机器人 ID，在「按机器人设置」中选择或填写该 ID。每个机器人只需添加一次，设置覆盖它的全部群聊和私聊。定时推送的目标仍按会话管理。
 
-- 全局文本格式默认为自动（`text_format=auto`）。AstrBot 内置 QQ 官方适配器和 [QQ 官方 V2 适配器](https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter) 均支持 WebSocket 和 Webhook，群聊和私聊默认使用 Markdown 和命令按钮。其他平台默认使用纯文本。
+- 全局文本格式默认为自动（`text_format=auto`）。AstrBot 内置 QQ 官方适配器和 [QQ 官方 V2 适配器](https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter) 均支持 WebSocket 和 Webhook，插件默认生成 Markdown 文本，实际展示由适配器决定。SDK 预览版通过文字指令操作。其他平台默认使用纯文本。
 - 机器人可以单独选择文本或整篇卡片、摘要展示方式及模板。模板名留空时使用全局模板。卡片会包含已开启的摘要。
 - 仅 aiocqhttp 支持合并转发，文本固定为纯文本。每个机器人独立设置 `forward_mode`（默认逐条、开启或关闭）和昵称 `bot_name`（默认 `ArXiv Bot`）。[查看双机器人配置示例](docs/zh/settings.md#让两个机器人以不同形式推送)。
 - 总结优先使用 PDF 首页截图，截图生成失败时尝试提取文本。关闭「发送 PDF 首页截图」后，模型用图不会随消息发送或嵌入卡片。
 
 ## WebUI 控制台
 
-以下三个 AstrBot 版本使用同一份插件，安装时无需选择不同的包。
-
-| 已验证版本 | 插件页面 | 使用方式 |
-| --- | --- | --- |
-| 4.23.0 | 无内嵌插件页 | 在插件管理面板配置，使用指令和定时推送 |
-| 4.25.0 | 旧版页面接口（Quart） | 从插件页面进入 arXiv 控制台 |
-| 4.30.5 | 新版页面接口（FastAPI） | 从插件页面进入 arXiv 控制台，支持跟随宿主明暗主题 |
+在目标机器人上发送 `/arxiv status` 后，控制台即可识别该机器人 ID 和适配器类型。每日推送由插件 Runner 调度。
 
 控制台右上角可手动切换明暗主题。下图使用演示数据。另见[手机深色模式](docs/images/mobile-dark.png)和[配置页](docs/images/settings.png)。
 
@@ -155,6 +153,7 @@ ArXiv 论文搜索与定时推送插件，适用于 [AstrBot](https://github.com
 
 ## 依赖
 
+- `apscheduler`、`tzdata` — 按配置的本地时间和时区调度每日推送
 - `aiohttp` — 异步 HTTP 请求
 - `feedparser` — arXiv Atom XML 解析
 - `pymupdf` — PDF 文本提取和截图（软依赖，未安装时相关功能自动禁用）
