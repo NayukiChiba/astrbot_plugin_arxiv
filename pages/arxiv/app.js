@@ -1017,6 +1017,21 @@ function bindEvents() {
   $("btn-confirm-delete").onclick = deleteSelected;
   window.addEventListener("scroll", updateSettingsNav, { passive: true });
   $("save-settings-bottom").onclick = saveConfigForm;
+  $("detail-arxiv-link").addEventListener("click", (event) => {
+    const url = $("detail-arxiv-link").getAttribute("href") || "";
+    if (!url || url === "#") {
+      event.preventDefault();
+      return;
+    }
+    // Dashboard iframe may block default target=_blank navigation; open explicitly.
+    event.preventDefault();
+    const opened = window.open(url, "_blank", "noopener,noreferrer");
+    if (!opened) {
+      // Popup blocked: fall back to same-tab navigation.
+      window.top.location.href = url;
+    }
+  });
+
   $("btn-detail-pdf").addEventListener("click", async () => {
     if (!state.detailId) return;
     try {
